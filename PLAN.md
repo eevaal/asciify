@@ -1,6 +1,6 @@
 # Implementation plan
 
-The project owner approved Phase 1. Phase 2 requires separate approval.
+The project owner approved Phase 2.
 
 ## Phase 0 — Research & Architecture
 
@@ -22,9 +22,15 @@ The [Core Engine milestone](https://github.com/eevaal/asciify/milestone/2) track
 - [x] Validate math, error paths, one-pixel and padded-stride inputs, reference raster output, and repeatability.
 - [x] Run Rustfmt, Clippy, 19 tests, and locked builds on Windows, macOS, and Linux. Record the [native CI results](https://github.com/eevaal/asciify/actions/runs/48797993755) and [release-mode CPU baseline](docs/PERFORMANCE.md#phase-1-cpu-baseline).
 
-## Later milestones
+## Phase 2 — GPUI Studio
 
-- [ ] Phase 2 — Verify GPUI startup, static preview, interactive settings, and atlas lifetime on target desktops.
+The [GPUI Studio milestone](https://github.com/eevaal/asciify/milestone/3) tracks the [native preview path](https://github.com/eevaal/asciify/issues/5) and [Studio controls](https://github.com/eevaal/asciify/issues/6).
+
+- [ ] Build matched GPUI packages and present the CPU raster as a single native preview image.
+- [ ] Add local PNG/JPEG selection, render controls, full-screen mode, and measured status.
+- [ ] Verify native startup, resizing, redraw coalescing, and image retirement on target desktops. Record platform prerequisites and any gaps.
+
+## Later milestones
 - [ ] Phase 3 — Implement capture adapters and verify permissions, bounded buffering, device teardown, and CPU live-preview measurements.
 - [ ] Phase 4 — Prototype GPU handoff, implement WGSL and glyph compositing, test CPU fallback, and qualify performance.
 - [ ] Phase 5 — Implement advanced rendering features and versioned presets with fixtures.

@@ -1,0 +1,19 @@
+[package]
+name = "asciify-studio"
+description = "Native GPUI desktop application for ASCIIFY"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.100"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+asciify-core = { path = "../asciify-core" }
+asciify-renderer = { path = "../asciify-renderer" }
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
+image.workspace = true
+
+[lints]
+workspace = true
