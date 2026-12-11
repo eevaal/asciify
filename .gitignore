@@ -1,0 +1,49 @@
+# Rust and build outputs
+target/
+dist/
+*.rs.bk
+*.pdb
+*.dSYM/
+*.profraw
+*.profdata
+coverage/
+
+# Local tools and secrets
+/.cargo/config
+/.cargo/config.toml
+/.codebase-memory/
+/.idea/
+/.vscode/
+.env
+.env.*
+!.env.example
+*.local
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local captures and renders
+/captures/
+/recordings/
+/exports/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux and editor backups
+.directory
+.Trash-*/
+*~
+*.swp
+*.swo
