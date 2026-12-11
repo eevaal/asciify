@@ -1,0 +1,434 @@
+use asciify_core::Ink;
+use gpui::{
+    Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render,
+    Role, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div,
+    img, px, rgb,
+};
+
+use crate::studio::{
+    Command, FocusBackward, FocusForward, LeaveFullscreen, OpenImage, Studio, ToggleFullscreen,
+};
+
+const ROOT: u32 = 0x12161d;
+const PANEL: u32 = 0x1a2029;
+const CONTROL: u32 = 0x232b36;
+const BORDER: u32 = 0x333e4b;
+const TEXT: u32 = 0xe9edf3;
+const MUTED: u32 = 0xa2afbd;
+const ACCENT: u32 = 0xd8f88d;
+const ACCENT_INK: u32 = 0x19220f;
+
+impl Render for Studio {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fullscreen = window.is_fullscreen();
+        let root = div()
+            .id("studio")
+            .track_focus(&self.focus)
+            .key_context("Studio")
+            .on_action(
+                cx.listener(|this, _: &OpenImage, window, cx| this.run(Command::Open, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
+                this.run(Command::Fullscreen, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &LeaveFullscreen, window, cx| {
+                if window.is_fullscreen() {
+                    this.run(Command::Fullscreen, window, cx);
+                }
+            }))
+            .on_action(|_: &FocusForward, window, cx| window.focus_next(cx))
+            .on_action(|_: &FocusBackward, window, cx| window.focus_prev(cx))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(ROOT))
+            .text_color(rgb(TEXT))
+            .text_sm()
+            .child(self.toolbar(fullscreen, cx));
+        if fullscreen {
+            return root.child(self.canvas().flex_1());
+        }
+        root.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .p_5()
+                        .gap_3()
+                        .child(self.source_bar(cx))
+                        .children(self.error.as_ref().map(|message| {
+                            div()
+                                .px_3()
+                                .py_2()
+                                .rounded_md()
+                                .bg(rgb(0x392329))
+                                .text_color(rgb(0xffc0b9))
+                                .child(message.clone())
+                        }))
+                        .child(self.canvas().flex_1()),
+                )
+                .child(self.inspector(cx)),
+        )
+        .child(self.status())
+    }
+}
+
+impl Studio {
+    fn toolbar(&self, fullscreen: bool, cx: &Context<Self>) -> Div {
+        div()
+            .h(px(62.))
+            .flex_shrink_0()
+            .px_5()
+            .flex()
+            .items_center()
+            .justify_between()
+            .bg(rgb(PANEL))
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(ACCENT))
+                            .child("ASCIIFY"),
+                    )
+                    .child(div().text_color(rgb(MUTED)).child("Studio")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(button(
+                        "fullscreen",
+                        if fullscreen {
+                            "Exit fullscreen"
+                        } else {
+                            "Fullscreen"
+                        },
+                        Command::Fullscreen,
+                        false,
+                        cx,
+                    ))
+                    .children((!fullscreen).then(|| {
+                        button(
+                            "open-image",
+                            if self.picking {
+                                "Opening…"
+                            } else {
+                                "Open image…"
+                            },
+                            Command::Open,
+                            true,
+                            cx,
+                        )
+                    })),
+            )
+    }
+
+    fn source_bar(&self, cx: &Context<Self>) -> Div {
+        let source: SharedString = self
+            .displayed_source
+            .as_ref()
+            .map_or_else(|| "No image".into(), |source| source.label().into());
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .h_8()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_w_0()
+                    .child(div().text_color(rgb(MUTED)).child("Source"))
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(source),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .items_center()
+                    .flex_shrink_0()
+                    .children(
+                        self.is_rendering()
+                            .then(|| div().text_color(rgb(MUTED)).child("Rendering…")),
+                    )
+                    .child(button("sample", "Use sample", Command::Sample, false, cx)),
+            )
+    }
+
+    fn canvas(&self) -> Div {
+        let paper = if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.ink == Ink::DarkOnLight)
+        {
+            0xffffff
+        } else {
+            0x000000
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_h_0()
+            .overflow_hidden()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(paper))
+            .child(match &self.preview {
+                Some(preview) => img(preview.image.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => div()
+                    .text_color(rgb(MUTED))
+                    .child(if self.is_rendering() {
+                        "Preparing preview…"
+                    } else {
+                        "Open a PNG or JPEG to preview it."
+                    })
+                    .into_any_element(),
+            })
+    }
+
+    fn inspector(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let controls = self.controls;
+        div()
+            .id("render-settings")
+            .w(px(272.))
+            .flex_shrink_0()
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(PANEL))
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .p_5()
+                    .gap_5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Render settings"),
+                            )
+                            .child(button("reset", "Reset", Command::Reset, false, cx)),
+                    )
+                    .child(stepper(
+                        "Columns",
+                        controls.columns.to_string(),
+                        "columns",
+                        Command::Columns(-8),
+                        Command::Columns(8),
+                        cx,
+                    ))
+                    .child(stepper(
+                        "Brightness",
+                        format!("{:+}%", controls.brightness),
+                        "brightness",
+                        Command::Brightness(-5),
+                        Command::Brightness(5),
+                        cx,
+                    ))
+                    .child(stepper(
+                        "Contrast",
+                        format!("{:.2}", f32::from(controls.contrast) / 100.),
+                        "contrast",
+                        Command::Contrast(-5),
+                        Command::Contrast(5),
+                        cx,
+                    ))
+                    .child(stepper(
+                        "Gamma",
+                        format!("{:.2}", f32::from(controls.gamma) / 100.),
+                        "gamma",
+                        Command::Gamma(-5),
+                        Command::Gamma(5),
+                        cx,
+                    ))
+                    .child(
+                        div().flex().flex_col().gap_2().child("Ink").child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(
+                                    button(
+                                        "light-ink",
+                                        "Light",
+                                        Command::Ink(Ink::LightOnDark),
+                                        controls.ink == Ink::LightOnDark,
+                                        cx,
+                                    )
+                                    .flex_1(),
+                                )
+                                .child(
+                                    button(
+                                        "dark-ink",
+                                        "Dark",
+                                        Command::Ink(Ink::DarkOnLight),
+                                        controls.ink == Ink::DarkOnLight,
+                                        cx,
+                                    )
+                                    .flex_1(),
+                                ),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .gap_2()
+                            .child("Invert tone")
+                            .child(
+                                button(
+                                    "invert",
+                                    if controls.inverted { "On" } else { "Off" },
+                                    Command::Invert,
+                                    controls.inverted,
+                                    cx,
+                                )
+                                .aria_label("Invert tone"),
+                            ),
+                    ),
+            )
+    }
+
+    fn status(&self) -> Div {
+        let (input, grid, processing, backend) = self.preview.as_ref().map_or_else(
+            || ("—".into(), "—".into(), "—".into(), "—"),
+            |preview| {
+                (
+                    format!("{} × {}", preview.input.0, preview.input.1),
+                    format!("{} × {}", preview.grid.columns(), preview.grid.rows()),
+                    format!("{:.2} ms", preview.processing.as_secs_f64() * 1_000.0),
+                    "CPU",
+                )
+            },
+        );
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_4()
+            .gap_y_1()
+            .px_5()
+            .py_3()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(PANEL))
+            .text_xs()
+            .child(metric("Engine", backend))
+            .child(metric("Input", input))
+            .child(metric("Grid", grid))
+            .child(metric("Processing", processing))
+            .child(metric("Capture FPS", "N/A"))
+            .child(metric("Render FPS", "N/A"))
+            .child(metric("Frame time", "N/A"))
+    }
+}
+
+fn metric(label: &'static str, value: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .gap_1()
+        .child(div().text_color(rgb(MUTED)).child(label))
+        .child(value.into())
+}
+
+fn stepper(
+    label: &'static str,
+    value: String,
+    id: &'static str,
+    lower: Command,
+    higher: Command,
+    cx: &Context<Studio>,
+) -> Div {
+    div().flex().flex_col().gap_2().child(label).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px_1()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(ROOT))
+            .child(
+                button(format!("{id}-down"), "−", lower, false, cx)
+                    .aria_label(format!("Decrease {label}")),
+            )
+            .child(div().px_3().child(value))
+            .child(
+                button(format!("{id}-up"), "+", higher, false, cx)
+                    .aria_label(format!("Increase {label}")),
+            ),
+    )
+}
+
+fn button(
+    id: impl Into<SharedString>,
+    label: &'static str,
+    command: Command,
+    active: bool,
+    cx: &Context<Studio>,
+) -> Stateful<Div> {
+    let id = id.into();
+    let (base, hover, ink) = if active {
+        (ACCENT, 0xe5ffa8, ACCENT_INK)
+    } else {
+        (CONTROL, 0x303b48, TEXT)
+    };
+    div()
+        .id(id.clone())
+        .accessibility_id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .focusable()
+        .tab_stop(true)
+        .h_8()
+        .min_w(px(32.))
+        .px_3()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(base))
+        .bg(rgb(base))
+        .text_color(rgb(ink))
+        .cursor_pointer()
+        .hover(move |style| style.bg(rgb(hover)))
+        .focus_visible(|style| style.border_color(rgb(0x88baff)))
+        .on_click(cx.listener(move |studio, _, window, cx| studio.run(command, window, cx)))
+        .child(label)
+}

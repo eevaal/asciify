@@ -1,6 +1,6 @@
 use std::{error::Error, io, sync::Arc, time::Duration};
 
-use asciify_core::{CpuConverter, Frame, FrameError, GridSize, PixelFormat, RenderSettings};
+use asciify_core::{CpuConverter, Frame, FrameError, GridSize, Ink, PixelFormat, RenderSettings};
 use asciify_renderer::{RasterError, RgbaSurface, rasterize};
 use gpui::RenderImage;
 
@@ -10,6 +10,7 @@ pub(crate) struct Preview {
     pub(crate) image: Arc<RenderImage>,
     pub(crate) input: (u32, u32),
     pub(crate) grid: GridSize,
+    pub(crate) ink: Ink,
     pub(crate) processing: Duration,
 }
 
@@ -48,6 +49,7 @@ impl PreviewRenderer {
             image: Arc::new(RenderImage::new([image::Frame::new(bytes)])),
             input: (input.width(), input.height()),
             grid: cells.geometry().size(),
+            ink: cells.ink(),
             processing: started.elapsed(),
         })
     }
