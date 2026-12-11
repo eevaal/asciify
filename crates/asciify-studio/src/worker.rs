@@ -128,6 +128,18 @@ mod tests {
             controls: Controls::default(),
         };
         let first = worker.render(&request).unwrap();
+        let cached_pixels = |worker: &Worker| {
+            worker
+                .source
+                .as_ref()
+                .unwrap()
+                .1
+                .view()
+                .row(0)
+                .unwrap()
+                .as_ptr()
+        };
+        let first_source = cached_pixels(&worker);
         let settings = Controls {
             columns: 80,
             ..request.controls
@@ -139,6 +151,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(first.input, second.input);
+        assert_eq!(cached_pixels(&worker), first_source);
         assert_eq!(first.grid.columns(), 160);
         assert_eq!(second.grid.columns(), 80);
         assert_ne!(first.image.id, second.image.id);

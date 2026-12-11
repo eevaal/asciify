@@ -28,7 +28,7 @@ The [GPUI Studio milestone](https://github.com/eevaal/asciify/milestone/3) track
 
 - [x] Build matched GPUI packages and present the CPU raster as a single native preview image. The [first Studio build](https://github.com/eevaal/asciify/actions/runs/48826246642) passed on Windows, macOS, and Linux.
 - [x] Add local PNG/JPEG selection, render controls, full-screen mode, and measured status.
-- [ ] Verify native startup, resizing, redraw coalescing, and image retirement on target desktops. Record platform prerequisites and any gaps.
+- [x] Verify native startup, resize, redraw coalescing, and CPU image retirement on the [desktop smoke matrix](https://github.com/eevaal/asciify/actions/runs/48828253742). Record [platform prerequisites and atlas diagnostic limits](docs/PLATFORM_SUPPORT.md#studio-smoke-tests).
 
 ## Later milestones
 

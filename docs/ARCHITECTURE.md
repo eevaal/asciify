@@ -14,7 +14,7 @@ Phase 1 starts with core and the CPU renderer. Add the remaining crates and thei
 
 ## Data contracts
 
-Phase 1 implements the CPU frame, settings, cell grid and raster contracts. Capture sessions, capture timestamps, presentation, and export describe later phases.
+Phase 1 implements the CPU frame, settings, cell grid and raster contracts. Phase 2 adds a GPUI presentation adapter for those contracts. Capture sessions, capture timestamps, and export describe later phases.
 
 | Type or boundary | Contract |
 | --- | --- |
@@ -50,9 +50,11 @@ The session moves from Idle to Starting, Running, Stopping, and back to Idle, wi
 
 ## Studio and presentation
 
-Studio will offer a central preview, source picker, rendering controls, full-screen preview, preset and palette management, save controls, and a persistent stop control while capture is active. Show CPU or GPU switching when both engine backends are available. Show active source, Capture FPS, Render FPS, frame time, processing latency, input dimensions, ASCII grid dimensions, and active engine backend with data from the [measurement model](PERFORMANCE.md).
+Studio offers a central preview, a system file picker, an inspector for monochrome rendering controls, and a full-screen preview. One background worker owns the decoded frame, cell scratch buffer, and reusable CPU raster. The UI holds at most one waiting request. It replaces that request when the source or settings change, and a completed result is published only when the waiting slot is empty. A newly selected file can be reloaded even when the path matches the previous file. A decode failure preserves the last published image and identifies the failed source.
 
-Draw CPU output initially as a single BGRA image in GPUI. Reuse an existing preview for UI repaints and replace its image identity only when a new raster is available. Verify atlas churn, retiring images, and redraw coalescing on all target platforms. A wgpu engine would own offscreen resources independently. GPUI 0.3.0's `paint_surface` is Apple-gated and takes a retained `CVPixelBuffer`. The portable image path uses GPUI's atlas. Measure that upload and any GPU readback before enabling the acceleration path. See [the source review](RESEARCH.md#gpui-presentation).
+Studio packs the CPU raster into one immutable BGRA `RenderImage`. A GPUI canvas presents it through `Window::paint_image` with aspect-ratio fitting. Layout and resize can repaint the same image identity without another CPU conversion. When a new raster is published, `Window::drop_image` retires the previous atlas entry when it is safe to remove. The desktop smoke test exercises replacement while the window is open. See [the source review](RESEARCH.md#gpui-presentation) for the atlas and future GPU handoff.
+
+The status strip refers to the displayed image. Static processing time covers local decode when needed, CPU conversion, rasterization, and BGRA packing. It excludes time waiting in the request slot, GPUI upload, and presentation. Capture FPS, render FPS, and frame interval remain unavailable for static sources. Later capture work follows the [measurement model](PERFORMANCE.md).
 
 Keep captures, settings, and export local. Opt into the system picker or permission request in direct response to the user. Model denied or revoked permission, disconnection, and an unavailable backend as actionable states. Avoid default logging of media, full paths, source titles, or device identifiers.
 

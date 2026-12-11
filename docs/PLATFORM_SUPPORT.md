@@ -11,8 +11,34 @@ The table describes planned targets. Build coverage, desktop runtime, live captu
 
 Use the real capture capability exposed by the system. Window enumeration under Wayland is compositor-controlled through the picker. Games behave as window or display sources where the system permits them. Protected content, exclusive modes, or applications that block capture may yield an unavailable or blank surface. Respect system restrictions and indicators. [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture), [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos), [XDG ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
 
-## Dependencies and CI
+## Studio build prerequisites
 
-Use Windows 2025 x64, macOS 15 arm64, and Ubuntu 24.04 x64 as the starting build matrix. Phase 1 uses a locked dependency graph and a pinned Rust toolchain. Phase 2 documents exact native build prerequisites for GPUI, such as the Windows SDK and MSVC tools, Xcode/SDK tools on macOS, and Linux font, X11/Wayland, and graphics development libraries. Phase 3 adds the actual selected dependencies for PipeWire, any needed bindgen/libclang packages, and camera libraries. Record the supported OS versions and architectures after native desktop smoke tests. Additional targets such as macOS Intel can be evaluated independently. [GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+The workspace pins Rust 1.100.1 for GPUI 0.3.0. GPUI's macros use `str::trim_prefix`, which is stable starting with Rust 1.100. The lockfile resolves both `gpui` and `gpui_platform` to 0.3.0. Windows, macOS, and Linux use GPU-backed window compositing for the CPU-generated glyph raster.
 
-A hosted build job validates compilation and tests for the selected target. A logged-in desktop with a webcam, a display session, and a suitable GPU is required for capture, permission, and presentation checks. Save the OS build, compositor, GPU/driver, camera and negotiated format, actual resolution, capture path, and pass/fail for each check. Label unavailable or untested capabilities in release notes.
+| Platform | Build and runtime requirements |
+| --- | --- |
+| Windows x64 | MSVC C++ build tools and the Windows SDK, with a working Direct3D 11 renderer in the desktop session. CI builds on Windows Server 2025. |
+| macOS arm64 | Xcode command-line tools and a macOS SDK, with a Metal device in the running session. CI builds on macOS 15. Studio enables GPUI's runtime shader compilation. |
+| Ubuntu 24.04 x64 | `libfontconfig1-dev libfreetype6-dev libwayland-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev`. For desktop use, run in an X11 or Wayland session with working graphics drivers and a compatible desktop-file chooser portal. CI's X11 smoke environment adds Xvfb, xauth, and Mesa Vulkan. |
+
+[GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [GPUI platform source](https://github.com/zed-industries/gpui/tree/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui_platform)
+
+### Studio smoke tests
+
+Launch the test on a desktop with a working GPUI graphics backend:
+
+```sh
+cargo run --locked -p asciify-studio -- --smoke-test --fullscreen
+```
+
+The test opens a real window, waits for a successful preview paint, changes the grid and viewport, and checks that 12 bursts of synthetic frames publish only the final image in each burst. It waits for the previous CPU image reference to be released after every replacement. The native GPUI 0.3.0 atlases use the default membership probe, which returns false even for resident images. Atlas retirement was inspected in `Window::drop_image`, frame-end eviction and each renderer's removal path. The smoke checks the public painting path and application image lifetimes. Omit `--fullscreen` for sessions without a window manager. Append the path to a local PNG or JPEG to also exercise successful source replacement and a failed open. [GPUI atlas trait](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui/src/platform.rs) · [GPUI window cache](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui/src/window.rs)
+
+| Test environment | Verified Studio behavior |
+| --- | --- |
+| Windows 11 Pro x64, NVIDIA RTX 4060, driver 32.0.16.2101 | Visible orbital preview and native file chooser. The smoke test exercised local PNG replacement and failed-open recovery, a settings update, resize, full-screen transitions, and image release. |
+| Windows 2025 x64 and macOS 15 arm64 runners | Locked builds and desktop smoke passed, including full-screen transitions. |
+| Ubuntu 24.04 x64 with Xvfb | Locked build and X11 window smoke passed. Wayland has build coverage. Runtime testing with a compositor and its native file chooser remains pending. |
+
+[Phase 2 smoke run](https://github.com/eevaal/asciify/actions/runs/48828253742)
+
+Capture and permission checks require a desktop session and any devices used by the source. Record the OS build, compositor, graphics driver, negotiated format, capture path, and outcome in the relevant milestone.

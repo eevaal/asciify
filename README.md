@@ -1,10 +1,18 @@
 # ASCIIFY
 
-ASCIIFY is a planned native desktop studio for turning images and live video into ASCII art. The Rust engine will also be usable independently as a library.
+ASCIIFY is a native desktop studio that turns images into ASCII art. It runs on GPUI and uses a standalone Rust CPU engine.
 
-The first development milestone delivers a deterministic CPU engine for static PNG and JPEG images. Later milestones add an interactive GPUI preview, display and window capture, webcams, optional GPU acceleration, richer rendering modes, and image and video export. Capture of games will use the operating system's display or window capture facilities where available. OBS Studio, Unreal Engine 5, and SDK integrations are future work.
+Studio opens local PNG and JPEG images and includes a built-in orbital sample. The live preview responds to cell density, brightness, contrast, gamma, ink, and tone inversion. The [roadmap](docs/ROADMAP.md) covers capture, optional GPU acceleration, richer rendering, and export.
 
-The Rust workspace contains the Phase 1 engine and CPU bitmap renderer. GitHub Actions checks the workspace on Windows, macOS, and Linux. Studio and native capture are later milestones.
+## Run Studio
+
+Install the prerequisites for your [platform](docs/PLATFORM_SUPPORT.md#studio-build-prerequisites), then run from the workspace:
+
+```sh
+cargo run --locked --release -p asciify-studio
+```
+
+Choose **Open image…** or press Ctrl+O on Windows and Linux or Command+O on macOS. To restore the built-in source, choose **Use sample**. **Fullscreen** or F11 expands the preview. Escape returns to the workspace. The status strip shows the CPU engine, input and grid sizes, and the time it took to produce the displayed image. Continuous FPS and frame interval are unavailable for static sources.
 
 ## Core engine
 
@@ -49,4 +57,4 @@ cargo bench --locked -p asciify-renderer --bench cpu_reference
 | [Implementation plan](PLAN.md) | Current status and ordered work |
 | [Contributor instructions](AGENTS.md) | Repository conventions and publication workflow |
 
-ASCIIFY processes media on the user's device. Capture is explicit, identifies the active source, and can be stopped from Studio. The design includes no default telemetry. The project is distributed under the [MIT License](LICENSE).
+ASCIIFY processes media on the user's device. The [capture design](docs/ARCHITECTURE.md#frame-lifecycle) requires explicit source selection and a visible stop control. Telemetry is disabled by default. The project is distributed under the [MIT License](LICENSE).
