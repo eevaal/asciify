@@ -34,12 +34,12 @@ impl GlyphMetrics {
     }
 
     /// Horizontal pixel advance of each glyph.
-    pub fn advance(self) -> u32 {
+    pub const fn advance(self) -> u32 {
         self.advance
     }
 
     /// Pixel height of each row of glyphs.
-    pub fn line_height(self) -> u32 {
+    pub const fn line_height(self) -> u32 {
         self.line_height
     }
 }

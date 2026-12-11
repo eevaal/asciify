@@ -1,14 +1,20 @@
 //! Bounded CPU surfaces used to rasterize ASCIIFY cell grids.
 
+mod cpu;
+
 use std::{collections::TryReserveError, fmt};
 
 use asciify_core::{FrameView, MAX_FRAME_EDGE, MAX_FRAME_PIXELS, PixelFormat};
 
-/// Errors produced while provisioning a CPU raster surface.
+pub use cpu::rasterize;
+
+/// Errors produced while provisioning a surface or rasterizing glyphs.
 #[derive(Debug)]
 pub enum RasterError {
     /// The width, height, or total number of pixels exceeds the surface limits.
     InvalidDimensions,
+    /// The grid's cell size does not match the fixed 8 × 16 bitmap atlas.
+    UnsupportedMetrics,
     /// An allocation for the surface could not be reserved.
     Allocation(TryReserveError),
 }
@@ -17,6 +23,9 @@ impl fmt::Display for RasterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidDimensions => f.write_str("dimensions exceed the CPU surface limit"),
+            Self::UnsupportedMetrics => {
+                f.write_str("the reference atlas requires 8 × 16 pixel cells")
+            }
             Self::Allocation(error) => write!(f, "could not allocate the CPU surface: {error}"),
         }
     }
@@ -26,7 +35,7 @@ impl std::error::Error for RasterError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Allocation(error) => Some(error),
-            Self::InvalidDimensions => None,
+            Self::InvalidDimensions | Self::UnsupportedMetrics => None,
         }
     }
 }
