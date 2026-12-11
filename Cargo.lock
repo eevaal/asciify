@@ -21,6 +21,7 @@ name = "asciify-renderer"
 version = "0.1.0"
 dependencies = [
  "asciify-core",
+ "image",
 ]
 
 [[package]]

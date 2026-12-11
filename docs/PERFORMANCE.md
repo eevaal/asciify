@@ -10,6 +10,22 @@
 
 These are acceptance targets for the scenario below. Establish a separate baseline for each OS and engine backend.
 
+## Phase 1 CPU baseline
+
+Measured on 2026-12-11 on an Intel Core i5-10400F (6 cores, 12 threads), Windows 11 Pro x64 build 26300, and Rust 1.99.1 `x86_64-pc-windows-msvc`. The [benchmark source](../crates/asciify-renderer/benches/cpu_reference.rs) generates two deterministic RGBA frames for each size. The timed conversion alternates the frames, uses neutral tone and the default 8 × 16 atlas, and reuses the cell and raster allocations after warmup. The decode stage uses one 7,082,088-byte PNG made from the first 1080p frame. PNG encoding and fixture creation happen outside the timed sections. Each stage uses 10 warmups and 60 single-threaded measurements in Cargo's optimized bench profile.
+
+```sh
+cargo bench --locked -p asciify-renderer --bench cpu_reference
+```
+
+| Input → grid → RGBA output | PNG decode p50 / p95 | Cell conversion p50 / p95 | Compositing p50 / p95 | Conversion + compositing p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 1280 × 720 → 80 × 23 → 640 × 368 | — | 2.723 / 3.520 ms | 0.035 / 0.036 ms | 2.781 / 3.362 ms |
+| 1920 × 1080 → 160 × 45 → 1280 × 720 | 23.735 / 25.227 ms | 6.053 / 7.168 ms | 0.141 / 0.149 ms | 6.305 / 8.292 ms |
+| 3840 × 2160 → 240 × 68 → 1920 × 1088 | — | 25.972 / 27.682 ms | 0.313 / 0.454 ms | 26.171 / 29.269 ms |
+
+These are headless CPU timings on one machine. Preview qualification in later phases also measures capture, graphics upload, presentation and sustained throughput on the target systems.
+
 ## Reproducible protocol
 
 - Benchmark optimized builds on a reference 1920 × 1080 paced synthetic source with moving seeded patterns, a 160 × 45 grid, and a 1280 × 720 preview. Use static PNG input for decode tests and 720p/4K plus 80 × 24 and 240 × 68 grids as scaling checks. Document exact fixtures, input and raster dimensions, font, features, binary revision, compiler, capture backend, OS, compositor, CPU, GPU and driver.

@@ -9,6 +9,9 @@ rust-version = "1.99"
 license = "MIT"
 repository = "https://github.com/eevaal/asciify"
 
+[workspace.dependencies]
+image = { version = "0.25.10", default-features = false }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+image = { workspace = true, features = ["jpeg", "png"] }
 moxcms = { version = "0.8.1", features = ["in_place"] }
 
 [lints]

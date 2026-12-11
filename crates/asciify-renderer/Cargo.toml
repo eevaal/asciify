@@ -11,5 +11,12 @@ publish = false
 [dependencies]
 asciify-core = { path = "../asciify-core" }
 
+[dev-dependencies]
+image = { workspace = true, features = ["png"] }
+
+[[bench]]
+name = "cpu_reference"
+harness = false
+
 [lints]
 workspace = true
