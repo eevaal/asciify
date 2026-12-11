@@ -1,0 +1,12 @@
+[package]
+name = "asciify-core"
+description = "Deterministic CPU reference for ASCIIFY's image-to-ASCII conversion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

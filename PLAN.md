@@ -1,6 +1,6 @@
 # Implementation plan
 
-Phase 0 is the authorized scope. Phase 1 requires explicit approval from the project owner.
+The project owner approved Phase 1. Phase 2 requires separate approval.
 
 ## Phase 0 — Research & Architecture
 
@@ -15,7 +15,7 @@ Phase 0 is the authorized scope. Phase 1 requires explicit approval from the pro
 
 The [Core Engine milestone](https://github.com/eevaal/asciify/milestone/2) tracks [workspace and contracts](https://github.com/eevaal/asciify/issues/2), [static conversion](https://github.com/eevaal/asciify/issues/3), and [CPU rasterization and benchmarks](https://github.com/eevaal/asciify/issues/4).
 
-- [ ] Add the Cargo workspace, lockfile, compiler pin, core crate, and CPU renderer.
+- [x] Add the Cargo workspace, lockfile, Rust 1.99.1 pin, core contracts, and reusable CPU surface.
 - [ ] Implement checked frame views and bounded PNG/JPEG decoding for static input.
 - [ ] Implement aspect-aware area sampling, tone controls, and deterministic glyph-coverage quantization.
 - [ ] Rasterize a fixed glyph set to one CPU output image using reusable storage.

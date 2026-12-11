@@ -1,0 +1,15 @@
+[package]
+name = "asciify-renderer"
+description = "CPU rasterization for ASCIIFY cell grids"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+asciify-core = { path = "../asciify-core" }
+
+[lints]
+workspace = true
