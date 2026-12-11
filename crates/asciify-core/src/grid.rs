@@ -1,4 +1,7 @@
-use crate::settings::{Ink, SettingsError, is_printable};
+use crate::{
+    FrameView,
+    settings::{Ink, RenderSettings, SettingsError, is_printable},
+};
 
 /// Maximum number of columns or rows of a cell grid.
 pub const MAX_GRID_EDGE: u32 = 1_024;
@@ -95,6 +98,33 @@ impl GridGeometry {
         Self { size, metrics }
     }
 
+    /// Fit a frame to the requested limits using the physical glyph aspect ratio.
+    ///
+    /// If the corresponding row count exceeds either budget, reduce the column
+    /// count first. Frames at extreme aspect ratios still use at least one cell
+    /// along each axis.
+    pub fn fit(frame: FrameView<'_>, settings: RenderSettings<'_>) -> Self {
+        let metrics = settings.metrics();
+        let column_weight = u64::from(frame.height()) * u64::from(metrics.advance());
+        let row_weight = u64::from(frame.width()) * u64::from(metrics.line_height());
+        let rows_at = |columns: u32| {
+            ((u64::from(columns) * column_weight + row_weight / 2) / row_weight).max(1)
+        };
+        let row_limit = u64::from(settings.max_rows());
+        let mut columns = settings.max_columns();
+        if rows_at(columns) > row_limit {
+            columns = ((row_limit * row_weight + column_weight / 2) / column_weight)
+                .clamp(1, u64::from(columns)) as u32;
+        }
+        loop {
+            let rows = rows_at(columns).min(row_limit) as u32;
+            if columns * rows <= MAX_GRID_CELLS {
+                return Self::new(GridSize { columns, rows }, metrics);
+            }
+            columns -= 1;
+        }
+    }
+
     /// The dimensions in cells.
     pub fn size(self) -> GridSize {
         self.size
@@ -117,9 +147,9 @@ impl GridGeometry {
 /// A borrowed, row-major ASCII result with one printable glyph per cell.
 #[derive(Clone, Copy, Debug)]
 pub struct CellGrid<'a> {
-    geometry: GridGeometry,
-    ink: Ink,
-    glyphs: &'a [u8],
+    pub(crate) geometry: GridGeometry,
+    pub(crate) ink: Ink,
+    pub(crate) glyphs: &'a [u8],
 }
 
 impl<'a> CellGrid<'a> {

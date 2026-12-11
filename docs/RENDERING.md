@@ -2,13 +2,17 @@
 
 ## CPU reference
 
-1. Validate byte stride, image dimensions, crop and orientation, supported formats, and renderer limits. Fit the source inside the preview or an explicit crop. Preserve aspect ratio. With a fixed column count, derive rows as `round(columns * source_height * glyph_advance / (source_width * line_height))`, clamped to at least one and to the configured grid limit. Use the actual rasterized advance and line height to account for glyph proportions and HiDPI.
+1. Validate byte stride, dimensions, and crop bounds. Fit the original frame or a borrowed crop using the requested column limit. Derive rows as `round(columns * source_height * glyph_advance / (source_width * line_height))`. When the row or cell budget constrains the fit, reduce columns while preserving the nearest feasible cell aspect. Both axes have at least one cell.
 2. Convert source RGB from sRGB to linear RGB and composite straight alpha over the selected background in linear light. Average area-weighted coverage for each cell. Test fractional cell edges as well as tiny or heavily downsampled images. Use an area reference first and compare faster separable or integral approaches against it.
 3. Derive relative luminance from Rec. 709 coefficients `0.2126 R + 0.7152 G + 0.0722 B`. Apply brightness and contrast around middle gray, clamp, then apply configurable gamma as `value^(1/gamma)` with validated positive gamma. Preserve the averaged RGB for colored foreground. Apply saturation as interpolation away from luminance, with clamping. Keep tone inversion separate from style foreground/background inversion.
-4. Quantize luminance to a glyph density. For white-on-black, coverage increases with tone. For black-on-white, use the inverse coverage. Phase 1 can use a documented, sparse-to-dense ramp and evenly spaced bins. Lock exact thresholds, ties, clamping, and both inversion controls in tests. Later allow density measurement from the selected font's glyph masks and nearest-density lookup. Define stable replacement for missing or non-single-cell glyphs.
+4. Quantize luminance to a glyph density. For white-on-black, coverage increases with tone. For black-on-white, use the inverse coverage. In Phase 1, use `min(floor(coverage * ramp_length), ramp_length - 1)` to select from a sparse-to-dense ramp. Ties at a bin boundary select the denser glyph. The ramp accepts 1–95 printable ASCII characters. Later phases can measure coverage from a selected font and use nearest-density lookup.
 5. Produce a row-major cell grid. Rasterize each unique glyph once at the configured font, size, and scale, then composite masks into one output surface. Preserve grid geometry between ASCII and the raster output. Make exported image encoding independent of preview texture ownership.
 
 Phase 1 uses a legally redistributable font if bundling is needed and checks glyph advance, line height, and stable fallback explicitly. Use fixed metrics and synthetic masks for portable output assertions. The algorithm's portable contract is the cell grid with documented quantization. Validate pixel-matching fixtures with a pinned rasterizer and font.
+
+### Static input limits
+
+The reader accepts PNG and JPEG by signature, with a 32 MiB encoded limit, an 8,192-pixel edge limit, and at most 16,777,216 decoded pixels. The codec also receives a best-effort allocation budget. The first image is oriented using EXIF and converted to packed RGBA8 with straight alpha. Embedded RGB ICC profiles up to 1 MiB are converted to sRGB using the `moxcms` version already resolved by `image`. Unsupported or malformed ICC profiles produce errors when the decoder exposes them. Images without an ICC profile use sRGB samples. Phase 1 has no separate interpretation for other transfer metadata such as standalone PNG gamma tags or HDR signaling.
 
 ## Extended modes
 

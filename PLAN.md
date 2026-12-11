@@ -17,7 +17,7 @@ The [Core Engine milestone](https://github.com/eevaal/asciify/milestone/2) track
 
 - [x] Add the Cargo workspace, lockfile, Rust 1.99.1 pin, core contracts, and reusable CPU surface.
 - [x] Implement checked frame views and bounded PNG/JPEG decoding for static input.
-- [ ] Implement aspect-aware area sampling, tone controls, and deterministic glyph-coverage quantization.
+- [x] Implement aspect-aware area sampling, tone controls, and deterministic glyph-coverage quantization.
 - [ ] Rasterize a fixed glyph set to one CPU output image using reusable storage.
 - [ ] Validate math, error paths, one-pixel and padded-stride inputs, reference raster output, and repeatability.
 - [ ] Run format, Clippy, tests, builds, and release-mode benchmarks. Record results in the plan or evidence linked from GitHub.

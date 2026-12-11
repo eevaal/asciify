@@ -141,10 +141,12 @@ impl<'a> FrameView<'a> {
 
     /// The active pixel bytes of a row, excluding padding.
     pub fn row(self, y: u32) -> Option<&'a [u8]> {
-        (y < self.height()).then(|| {
-            let start = y as usize * self.stride();
-            &self.bytes[start..start + self.width() as usize * BYTES_PER_PIXEL]
-        })
+        (y < self.height()).then(|| self.active_row(y))
+    }
+
+    pub(crate) fn active_row(self, y: u32) -> &'a [u8] {
+        let start = y as usize * self.stride();
+        &self.bytes[start..start + self.width() as usize * BYTES_PER_PIXEL]
     }
 
     /// A zero-copy rectangular subview in pixel coordinates.
