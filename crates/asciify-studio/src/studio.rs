@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use asciify_core::Ink;
 use gpui::{
@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::{
     preview::Preview,
+    smoke::Probe,
     worker::{Controls, Request, Source, Worker},
 };
 
@@ -58,6 +59,7 @@ pub(crate) struct Studio {
     pub(crate) displayed_source: Option<Source>,
     pub(crate) error: Option<SharedString>,
     pub(crate) picking: bool,
+    pub(crate) probe: Option<Rc<Probe>>,
     source: Source,
     source_version: u64,
     pending: Option<Request>,
@@ -65,7 +67,11 @@ pub(crate) struct Studio {
 }
 
 impl Studio {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        probe: Option<Rc<Probe>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         cx.observe_window_bounds(window, |_, _, cx| cx.notify())
@@ -77,7 +83,8 @@ impl Studio {
             displayed_source: None,
             error: None,
             picking: false,
-            source: Source::Sample,
+            probe,
+            source: Source::default(),
             source_version: 0,
             pending: None,
             worker: Some(Worker::default()),
@@ -98,8 +105,7 @@ impl Studio {
                 return;
             }
             Command::Sample => {
-                self.source = Source::Sample;
-                self.refresh(window, cx);
+                self.select_source(Source::default(), window, cx);
                 return;
             }
             Command::Fullscreen => {
@@ -168,10 +174,23 @@ impl Studio {
 
     pub(crate) fn select_file(&mut self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
         self.source_version = self.source_version.wrapping_add(1);
-        self.source = Source::File {
-            path,
-            version: self.source_version,
-        };
+        self.select_source(
+            Source::File {
+                path,
+                version: self.source_version,
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn select_source(
+        &mut self,
+        source: Source,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.source = source;
         self.refresh(window, cx);
     }
 
@@ -227,6 +246,9 @@ impl Studio {
     }
 
     fn replace_preview(&mut self, preview: Preview, window: &mut Window) {
+        if let Some(probe) = &self.probe {
+            probe.published.set(probe.published.get() + 1);
+        }
         if let Some(previous) = self.preview.replace(preview) {
             retire(window, previous.image);
         }

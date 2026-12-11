@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype6-dev libwayland-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype6-dev libwayland-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan1 mesa-vulkan-drivers xvfb xauth
 
       - name: Check formatting
         if: steps.workspace.outputs.present == 'true'
@@ -69,3 +69,17 @@ jobs:
       - name: Build workspace
         if: steps.workspace.outputs.present == 'true'
         run: cargo build --locked --workspace
+
+      - name: Smoke Studio under X11
+        if: steps.workspace.outputs.present == 'true' && runner.os == 'Linux'
+        timeout-minutes: 3
+        shell: bash
+        run: xvfb-run -a -s '-screen 0 1440x1100x24' ./target/debug/asciify-studio --smoke-test
+
+      - name: Smoke Studio on the desktop
+        if: steps.workspace.outputs.present == 'true' && runner.os != 'Linux'
+        timeout-minutes: 3
+        run: |
+          $studio = if ($IsWindows) { './target/debug/asciify-studio.exe' } else { './target/debug/asciify-studio' }
+          & $studio --smoke-test --fullscreen
+          exit $LASTEXITCODE

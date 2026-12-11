@@ -1,8 +1,8 @@
 use asciify_core::Ink;
 use gpui::{
-    Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render,
-    Role, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div,
-    img, px, rgb,
+    Context, Corners, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
+    Render, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, canvas, div,
+    px, rgb,
 };
 
 use crate::studio::{
@@ -46,7 +46,13 @@ impl Render for Studio {
             .text_sm()
             .child(self.toolbar(fullscreen, cx));
         if fullscreen {
-            return root.child(self.canvas().flex_1());
+            return root
+                .children(
+                    self.error
+                        .as_ref()
+                        .map(|message| error_banner(message.clone())),
+                )
+                .child(self.canvas().flex_1());
         }
         root.child(
             div()
@@ -62,15 +68,11 @@ impl Render for Studio {
                         .p_5()
                         .gap_3()
                         .child(self.source_bar(cx))
-                        .children(self.error.as_ref().map(|message| {
-                            div()
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(0x392329))
-                                .text_color(rgb(0xffc0b9))
-                                .child(message.clone())
-                        }))
+                        .children(
+                            self.error
+                                .as_ref()
+                                .map(|message| error_banner(message.clone())),
+                        )
                         .child(self.canvas().flex_1()),
                 )
                 .child(self.inspector(cx)),
@@ -197,10 +199,47 @@ impl Studio {
             .border_color(rgb(BORDER))
             .bg(rgb(paper))
             .child(match &self.preview {
-                Some(preview) => img(preview.image.clone())
-                    .size_full()
-                    .object_fit(ObjectFit::Contain)
-                    .into_any_element(),
+                Some(preview) => {
+                    let image = preview.image.clone();
+                    let probe = self.probe.clone();
+                    div()
+                        .id("ascii-preview")
+                        .role(Role::Image)
+                        .aria_label("ASCII preview")
+                        .size_full()
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, (), window, _| {
+                                    if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+                                        return;
+                                    }
+                                    let fitted =
+                                        ObjectFit::Contain.get_bounds(bounds, image.size(0));
+                                    let id = image.id;
+                                    match window.paint_image(
+                                        bounds,
+                                        fitted,
+                                        Corners::default(),
+                                        image,
+                                        0,
+                                        false,
+                                    ) {
+                                        Ok(()) => {
+                                            if let Some(probe) = probe {
+                                                probe.painted.set(Some(id));
+                                            }
+                                        }
+                                        Err(error) => {
+                                            eprintln!("Could not paint the preview: {error:#}")
+                                        }
+                                    }
+                                },
+                            )
+                            .size_full(),
+                        )
+                        .into_any_element()
+                }
                 None => div()
                     .text_color(rgb(MUTED))
                     .child(if self.is_rendering() {
@@ -354,6 +393,16 @@ impl Studio {
             .child(metric("Render FPS", "N/A"))
             .child(metric("Frame time", "N/A"))
     }
+}
+
+fn error_banner(message: SharedString) -> Div {
+    div()
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .bg(rgb(0x392329))
+        .text_color(rgb(0xffc0b9))
+        .child(message)
 }
 
 fn metric(label: &'static str, value: impl Into<SharedString>) -> Div {

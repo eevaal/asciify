@@ -27,7 +27,7 @@ The [Core Engine milestone](https://github.com/eevaal/asciify/milestone/2) track
 The [GPUI Studio milestone](https://github.com/eevaal/asciify/milestone/3) tracks the [native preview path](https://github.com/eevaal/asciify/issues/5) and [Studio controls](https://github.com/eevaal/asciify/issues/6).
 
 - [x] Build matched GPUI packages and present the CPU raster as a single native preview image. The [first Studio build](https://github.com/eevaal/asciify/actions/runs/48826246642) passed on Windows, macOS, and Linux.
-- [ ] Add local PNG/JPEG selection, render controls, full-screen mode, and measured status.
+- [x] Add local PNG/JPEG selection, render controls, full-screen mode, and measured status.
 - [ ] Verify native startup, resizing, redraw coalescing, and image retirement on target desktops. Record platform prerequisites and any gaps.
 
 ## Later milestones

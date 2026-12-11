@@ -6,38 +6,33 @@ use asciify_core::{
 
 use crate::preview::{Preview, PreviewError, PreviewRenderer, orbital_sample};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
-    #[default]
-    Sample,
-    File {
-        path: PathBuf,
-        version: u64,
-    },
-    // Used by the desktop smoke test to drive distinct synthetic frames.
-    #[cfg(test)]
-    TestSample(u32),
+    Sample(u32),
+    File { path: PathBuf, version: u64 },
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self::Sample(0)
+    }
 }
 
 impl Source {
     pub(crate) fn label(&self) -> String {
         match self {
-            Self::Sample => "Orbital sample".into(),
+            Self::Sample(_) => "Orbital sample".into(),
             Self::File { path, .. } => path.file_name().map_or_else(
                 || "Local image".into(),
                 |name| name.to_string_lossy().into_owned(),
             ),
-            #[cfg(test)]
-            Self::TestSample(_) => "Test sample".into(),
         }
     }
 
     fn load(&self) -> Result<Frame, PreviewError> {
         match self {
-            Self::Sample => Ok(orbital_sample(0)?),
+            Self::Sample(phase) => Ok(orbital_sample(*phase)?),
             Self::File { path, .. } => Ok(decode_reader(File::open(path)?)?),
-            #[cfg(test)]
-            Self::TestSample(phase) => Ok(orbital_sample(*phase)?),
         }
     }
 }
@@ -126,7 +121,7 @@ mod tests {
 
     #[test]
     fn settings_replace_the_result_and_keep_the_same_decoded_source() {
-        let source = Source::TestSample(1);
+        let source = Source::Sample(1);
         let mut worker = Worker::default();
         let request = Request {
             source: source.clone(),
