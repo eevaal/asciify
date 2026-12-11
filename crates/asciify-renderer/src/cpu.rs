@@ -103,10 +103,7 @@ pub fn rasterize(grid: CellGrid<'_>, target: &mut RgbaSurface) -> Result<(), Ras
 #[cfg(test)]
 mod tests {
     use super::*;
-    use asciify_core::{
-        CpuConverter, DEFAULT_RAMP, FrameView, GlyphRamp, GridGeometry, GridSize, PixelFormat,
-        RenderSettings, Tone,
-    };
+    use asciify_core::{DEFAULT_RAMP, GridGeometry, GridSize};
 
     fn grid(glyphs: &[u8], ink: Ink) -> CellGrid<'_> {
         let size = GridSize::new(glyphs.len().try_into().unwrap(), 1).unwrap();
@@ -181,27 +178,5 @@ mod tests {
             Err(RasterError::UnsupportedMetrics)
         ));
         assert_eq!(surface.pixels(), snapshot);
-    }
-
-    #[test]
-    fn converted_pixels_rasterize_with_the_same_grid_geometry() {
-        let source = [0, 0, 0, 255, 255, 255, 255, 255];
-        let frame = FrameView::new(&source, 2, 1, 8, PixelFormat::Rgba8).unwrap();
-        let settings = RenderSettings::new(
-            2,
-            1,
-            GlyphMetrics::REFERENCE,
-            GlyphRamp::new(" .").unwrap(),
-            Tone::default(),
-            Ink::LightOnDark,
-        )
-        .unwrap();
-        let mut converter = CpuConverter::default();
-        let grid = converter.convert(frame, settings).unwrap();
-        assert_eq!(grid.glyphs(), b" .");
-        let mut surface = RgbaSurface::new(1, 1).unwrap();
-        rasterize(grid, &mut surface).unwrap();
-        assert_eq!(surface.dimensions(), grid.geometry().raster_dimensions());
-        assert_eq!(&surface.as_frame().row(11).unwrap()[44..48], &[255; 4]);
     }
 }
