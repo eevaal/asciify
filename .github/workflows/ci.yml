@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo:
+    name: Cargo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Inspect workspace
+        id: workspace
+        run: |
+          if (Test-Path -LiteralPath Cargo.toml -PathType Leaf) {
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'present=true'
+          } else {
+            if ((Test-Path -LiteralPath Cargo.lock) -or (Test-Path -LiteralPath crates)) {
+              throw 'Rust workspace files require a root Cargo.toml.'
+            }
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'present=false'
+            Write-Output 'Phase 0 contains documentation only. Cargo checks start with the workspace.'
+          }
+
+      - name: Install Rustfmt and Clippy
+        if: steps.workspace.outputs.present == 'true'
+        run: rustup component add rustfmt clippy
+
+      - name: Check formatting
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run tests
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo test --locked --workspace
+
+      - name: Build workspace
+        if: steps.workspace.outputs.present == 'true'
+        run: cargo build --locked --workspace
