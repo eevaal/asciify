@@ -1,6 +1,6 @@
 # Roadmap
 
-Each phase is a milestone with exit criteria. Phase 1 requires explicit approval from the project owner.
+Each phase is a milestone with exit criteria. Phase 1 was approved by the project owner. Phase 2 requires separate approval.
 
 | Phase | Deliverable | Exit criteria |
 | --- | --- | --- |

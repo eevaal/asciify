@@ -14,15 +14,15 @@ Phase 1 starts with core and the CPU renderer. Add the remaining crates and thei
 
 ## Data contracts
 
-These are proposed boundaries for Phase 1 design and review.
+Phase 1 implements the CPU frame, settings, cell grid and raster contracts. Capture sessions, capture timestamps, presentation, and export describe later phases.
 
 | Type or boundary | Contract |
 | --- | --- |
 | `FrameView<'a>` | Borrowed packed RGBA8 or BGRA8 view with width, height, byte stride, and validated byte length. Phase 1 outputs normalized sRGB with straight alpha. Normalize orientation and honor valid profile information at ingest when supported. Define unsupported color profiles and formats explicitly. |
 | `Frame` | Owned immutable lease of CPU bytes and metadata. Add a private capture/renderer adapter for native buffers when tested. Keep device handles outside the public core API. |
 | `FrameMeta` | Sequence, source session generation, dimensions, format, monotonic receive timestamp, and optional source time with its clock domain. Store video PTS separately. |
-| `RenderSettings` | Validated grid bounds, glyph ramp, color mode, and controls. Publish immutable snapshots with a settings generation. Keep project files and paths outside this type. |
-| `CellGrid` | Row-major cells with glyph ID or Braille mask and optional foreground/background color. Geometry refers to a particular font and set of metrics. |
+| `RenderSettings` | Validated grid bounds, glyph metrics, printable ASCII ramp, tone controls, and monochrome ink. A later Studio can associate these immutable settings with a generation. |
+| `CellGrid` | Row-major printable ASCII bytes with cell geometry and monochrome ink. Conversion reuses its cell buffer, which is borrowed by the returned grid. Later render modes can add color and Braille representations. |
 | `FrameSource` / `CaptureSession` | Enumerate capabilities or open the OS picker, open an explicitly selected source, publish frames and status, stop idempotently and signal worker completion. |
 | Renderer | Convert a validated frame and settings to cells or a raster surface. Present immutable output with source sequence and settings generation. Use a separate CPU path for headless use and GPU recovery. |
 | Studio presentation | Present one image per preview and retain a bounded set of leases. GUI callbacks do lightweight state updates and paint. |

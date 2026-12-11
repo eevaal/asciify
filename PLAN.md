@@ -20,7 +20,7 @@ The [Core Engine milestone](https://github.com/eevaal/asciify/milestone/2) track
 - [x] Implement aspect-aware area sampling, tone controls, and deterministic glyph-coverage quantization.
 - [x] Rasterize a fixed glyph set to one CPU output image using reusable storage.
 - [x] Validate math, error paths, one-pixel and padded-stride inputs, reference raster output, and repeatability.
-- [ ] Run format, Clippy, tests, builds, and release-mode benchmarks. Record results in the plan or evidence linked from GitHub.
+- [x] Run Rustfmt, Clippy, 19 tests, and locked builds on Windows, macOS, and Linux. Record the [native CI results](https://github.com/eevaal/asciify/actions/runs/48797993755) and [release-mode CPU baseline](docs/PERFORMANCE.md#phase-1-cpu-baseline).
 
 ## Later milestones
 

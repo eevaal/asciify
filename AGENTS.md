@@ -1,6 +1,6 @@
 # Working on ASCIIFY
 
-- Follow [PLAN.md](PLAN.md) and the phase gates in the [roadmap](docs/ROADMAP.md). Obtain explicit project-owner approval before starting Phase 1. Phase 0 authorizes publication of the design and repository setup.
+- Follow [PLAN.md](PLAN.md) and the phase gates in the [roadmap](docs/ROADMAP.md). Phase 1 is approved. Obtain explicit project-owner approval before starting Phase 2.
 - Write source, comments, documentation, commit messages, issue text, and UI strings in English. Use Russian in direct conversation with the project owner.
 - Keep the CPU reference independent of GPUI, capture libraries, and GPU APIs. Preserve deterministic fixtures for CPU/GPU comparison. Document public APIs and use typed errors for invalid input, unsupported capabilities, and recoverable failures.
 - Use bounded queues and explicit capture cancellation. Treat permissions, active sources, and device release as user-visible behavior. Keep media local and telemetry disabled by default. Use synthetic or redistributable fixtures.
