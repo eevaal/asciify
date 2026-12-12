@@ -13,6 +13,13 @@ use crate::{
     worker::Source,
 };
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Run {
+    Quick,
+    Benchmark,
+    Soak,
+}
+
 #[derive(Default)]
 pub(crate) struct Probe {
     pub(crate) painted: Cell<Option<ImageId>>,
@@ -25,7 +32,7 @@ pub(crate) async fn run(
     probe: Rc<Probe>,
     check_fullscreen: bool,
     file: Option<PathBuf>,
-    benchmark: bool,
+    benchmark: Run,
 ) -> Result<(), String> {
     const BURSTS: u32 = 12;
 
@@ -205,7 +212,7 @@ async fn wait_until(
 async fn live_smoke(
     handle: WindowHandle<Studio>,
     cx: &mut AsyncApp,
-    benchmark: bool,
+    benchmark: Run,
 ) -> Result<(), String> {
     use asciify_capture::Source::Pattern;
     let command = |cx: &mut AsyncApp, command| {
@@ -234,11 +241,15 @@ async fn live_smoke(
             command(cx, Command::Capture(Pattern))?;
         }
     }
-    if benchmark {
+    let started = Instant::now();
+    if benchmark != Run::Quick {
         cx.background_executor()
             .timer(Duration::from_secs(10))
             .await;
         measure(handle, cx).await?;
+        if benchmark == Run::Soak {
+            soak(handle, cx, started).await?;
+        }
     }
     command(cx, Command::Columns(-8))?;
     wait_until(cx, "live settings", |cx| {
@@ -286,7 +297,7 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
         .map_err(|e| e.to_string())?;
     let snapshot = |cx: &mut AsyncApp, reset: bool| {
         handle
-            .update(cx, |studio, _, _| {
+            .update(cx, |studio, window, _| {
                 let live = studio.live.as_ref()?;
                 if studio.generation != generation
                     || live.stopping
@@ -307,6 +318,7 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
                     meter.completed,
                     meter.submitted,
                     timings,
+                    window.is_visible(),
                 ))
             })
             .map_err(|e| e.to_string())?
@@ -317,11 +329,15 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
         let start = Instant::now();
         let mut prev = before.3;
         let mut windows = Vec::new();
+        let mut hidden = Vec::new();
         for second in 1..=60 {
             let delay = Duration::from_secs(second).saturating_sub(start.elapsed());
             cx.background_executor().timer(delay).await;
             let after = snapshot(cx, second == 60)?;
             windows.push(after.3 - prev);
+            if !after.5 {
+                hidden.push(second);
+            }
             prev = after.3;
             if second == 60 {
                 let elapsed = start.elapsed().as_secs_f64();
@@ -330,7 +346,7 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
                     return Err("no live paints".into());
                 }
                 println!(
-                    "sample {sample} received={} dropped={} rendered={} submitted={} fps={:.2} per_second={windows:?}",
+                    "sample {sample} received={} dropped={} rendered={} submitted={} fps={:.2} per_second={windows:?} hidden_at={hidden:?}",
                     after.0 - before.0,
                     after.1 - before.1,
                     after.2 - before.2,
@@ -349,5 +365,66 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
             }
         }
     }
+    Ok(())
+}
+
+async fn soak(
+    handle: WindowHandle<Studio>,
+    cx: &mut AsyncApp,
+    start: Instant,
+) -> Result<(), String> {
+    // Keep the first three samples comparable, then stress lifecycle transitions.
+    for step in 4..=10 {
+        let delay = Duration::from_secs(step * 60).saturating_sub(start.elapsed());
+        cx.background_executor().timer(delay).await;
+        handle
+            .update(cx, |studio, window, cx| {
+                let live = studio.live.as_ref().ok_or("session ended during soak")?;
+                let counts = live.session.as_ref().ok_or("missing producer")?.counts();
+                let submitted = live.meter.borrow().submitted;
+                println!(
+                    "minute={step} {counts:?} submitted={submitted} visible={}",
+                    window.is_visible()
+                );
+                if counts.received < 2 {
+                    return Err("source failed to restart");
+                }
+                let width = if step % 2 == 0 { 1040. } else { 930. };
+                window.resize(size(px(width), px(630.)));
+                studio.run(Command::Invert, window, cx);
+                studio.run(Command::Sample, window, cx);
+                Ok(())
+            })
+            .map_err(|e| e.to_string())??;
+        wait_until(cx, "soak static switch", |cx| {
+            handle
+                .update(cx, |s, _, _| {
+                    s.live.is_none() && s.displayed_source == Some(Source::default())
+                })
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+        handle
+            .update(cx, |s, window, cx| {
+                s.run(
+                    Command::Capture(asciify_capture::Source::Pattern),
+                    window,
+                    cx,
+                );
+            })
+            .map_err(|e| e.to_string())?;
+        wait_until(cx, "soak restart", |cx| {
+            handle
+                .update(cx, |s, _, _| {
+                    s.live
+                        .as_ref()
+                        .and_then(|l| l.displayed)
+                        .is_some_and(|meta| meta.generation == s.generation && meta.sequence > 1)
+                })
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+    }
+    println!("Ten-minute soak passed in {:?}", start.elapsed());
     Ok(())
 }

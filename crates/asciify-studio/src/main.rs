@@ -20,8 +20,13 @@ use studio::{Studio, bind_keys};
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let mode = args.next();
-    let benchmark = mode.as_deref().is_some_and(|arg| arg == "--live-bench");
-    let smoke_mode = benchmark || mode.as_deref().is_some_and(|arg| arg == "--smoke-test");
+    let benchmark = match mode.as_deref().and_then(|arg| arg.to_str()) {
+        Some("--live-bench") => Some(smoke::Run::Benchmark),
+        Some("--live-soak") => Some(smoke::Run::Soak),
+        Some("--smoke-test") => Some(smoke::Run::Quick),
+        _ => None,
+    };
+    let smoke_mode = benchmark.is_some();
     let first_option = if smoke_mode { args.next() } else { None };
     let check_fullscreen = first_option
         .as_deref()
@@ -33,7 +38,8 @@ fn main() -> ExitCode {
     }
     .map(PathBuf::from);
     let probe = smoke_mode.then(|| Rc::new(smoke::Probe::default()));
-    let failed = Rc::new(Cell::new(false));
+    // Closing a test window before the final assertion is a failed run.
+    let failed = Rc::new(Cell::new(smoke_mode));
     let startup_failed = failed.clone();
     gpui_platform::application().run(move |cx: &mut App| {
         bind_keys(cx);
@@ -52,18 +58,23 @@ fn main() -> ExitCode {
         };
         let window_probe = probe.clone();
         let opened = cx.open_window(options, move |window, cx| {
-            window.set_window_title("ASCIIFY Studio");
+            window.set_window_title(match benchmark {
+                Some(smoke::Run::Soak) => "ASCIIFY · 10-minute automated test",
+                Some(_) => "ASCIIFY · Automated test",
+                None => "ASCIIFY Studio",
+            });
             cx.new(|cx| Studio::new(window_probe, window, cx))
         });
         cx.spawn(async move |cx| match opened.await {
             Ok(window) => {
                 cx.update(|cx| cx.activate(true));
-                if let Some(probe) = probe {
+                if let (Some(probe), Some(benchmark)) = (probe, benchmark) {
                     if let Err(error) =
                         smoke::run(window, cx, probe, check_fullscreen, smoke_file, benchmark).await
                     {
                         eprintln!("Studio smoke failed: {error}");
-                        startup_failed.set(true);
+                    } else {
+                        startup_failed.set(false);
                     }
                     cx.update(|cx| cx.quit());
                 }
