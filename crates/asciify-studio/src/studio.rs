@@ -80,6 +80,18 @@ impl Studio {
         focus.focus(window, cx);
         cx.observe_window_bounds(window, |_, _, cx| cx.notify())
             .detach();
+        cx.on_app_quit(|studio, cx| {
+            let session = studio.live.as_mut().and_then(|live| live.session.take());
+            if let Some(session) = &session {
+                session.stop();
+            }
+            cx.background_spawn(async move {
+                if let Some(session) = session {
+                    let _ = session.finish();
+                }
+            })
+        })
+        .detach();
         let mut studio = Self {
             focus,
             controls: Controls::default(),

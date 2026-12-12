@@ -85,12 +85,22 @@ pub(crate) async fn run(
                     studio.run(Command::Fullscreen, window, cx)
                 })
                 .map_err(|error| error.to_string())?;
-            wait_until(cx, "native fullscreen change", |cx| {
+            let transition = if expected {
+                "enter fullscreen"
+            } else {
+                "exit fullscreen"
+            };
+            wait_until(cx, transition, |cx| {
                 handle
                     .update(cx, |_, window, _| window.is_fullscreen() == expected)
                     .map_err(|error| error.to_string())
             })
             .await?;
+            // AppKit can change the style mask before the Spaces animation
+            // finishes and ignore a second toggle during that transition.
+            if cfg!(target_os = "macos") {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
         }
     }
 

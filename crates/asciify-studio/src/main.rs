@@ -43,9 +43,20 @@ fn main() -> ExitCode {
     let startup_failed = failed.clone();
     gpui_platform::application().run(move |cx: &mut App| {
         bind_keys(cx);
-        cx.on_window_closed(|cx, _| {
+        let interrupted = startup_failed.clone();
+        cx.on_window_closed(move |cx, _| {
             if cx.windows().is_empty() {
-                cx.quit();
+                let failed = interrupted.get();
+                let join = cx.background_spawn(async { live::join_on_exit() });
+                cx.spawn(async move |cx| {
+                    join.await;
+                    if failed {
+                        // AppKit termination can exit successfully without returning to main.
+                        std::process::exit(1);
+                    }
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
             }
         })
         .detach();
@@ -73,6 +84,7 @@ fn main() -> ExitCode {
                         smoke::run(window, cx, probe, check_fullscreen, smoke_file, benchmark).await
                     {
                         eprintln!("Studio smoke failed: {error}");
+                        std::process::exit(1);
                     } else {
                         startup_failed.set(false);
                     }
@@ -81,8 +93,7 @@ fn main() -> ExitCode {
             }
             Err(error) => {
                 eprintln!("Could not open ASCIIFY Studio: {error:#}");
-                startup_failed.set(true);
-                cx.update(|cx| cx.quit());
+                std::process::exit(1);
             }
         })
         .detach();
