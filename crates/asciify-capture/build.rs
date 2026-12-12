@@ -36,7 +36,8 @@ fn main() {
 fn build_windows(out: &std::path::Path) {
     let compiler = cc::Build::new().cpp(true).get_compiler();
     let helper = out.join("ASCIIFYCapture.exe");
-    let source = std::fs::canonicalize("native/windows.cpp").unwrap();
+    let source =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("native/windows.cpp");
     let mut command = compiler.to_command();
     assert!(
         command
