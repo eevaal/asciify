@@ -38,23 +38,6 @@ def pick(title, choices):
     return choices[index][1]
 
 
-def x11():
-    gi.require_version("GdkX11", "3.0")
-    gi.require_version("Wnck", "3.0")
-    gi.require_version("Gtk", "3.0")
-    from gi.repository import GdkX11, Gtk, Wnck
-    Gtk.init([])
-    screen = Wnck.Screen.get_default()
-    if not screen:
-        sys.exit(4)
-    screen.force_update()
-    choices = [("Entire X11 desktop", 0)]
-    choices.extend((w.get_name(), w.get_xid()) for w in screen.get_windows()
-                   if w.get_window_type() == Wnck.WindowType.NORMAL and not w.is_minimized())
-    xid = pick("Share a display or window", choices)
-    return f"ximagesrc xid={int(xid)} use-damage=false ! video/x-raw,framerate=30/1"
-
-
 class Portal:
     def __init__(self):
         import dbus
@@ -97,10 +80,10 @@ class Portal:
         finally:
             match.remove()
 
-    def open(self):
+    def open(self, requested):
         import dbus
         kinds = int(self.obj.Get("org.freedesktop.portal.ScreenCast", "AvailableSourceTypes",
-                                dbus_interface="org.freedesktop.DBus.Properties")) & 3
+                                dbus_interface="org.freedesktop.DBus.Properties")) & requested
         if not kinds:
             sys.exit(4)
         handle = self.ask(self.cast.CreateSession, session_handle_token="session" + os.urandom(8).hex())
@@ -111,6 +94,10 @@ class Portal:
         streams = self.ask(self.cast.Start, self.session, "")["streams"]
         if len(streams) != 1:
             sys.exit(6)
+        # Some portals omit source_type. Refuse a contradictory response.
+        reported = streams[0][1].get("source_type")
+        if reported is not None and (int(reported) not in (1, 2) or not int(reported) & kinds):
+            sys.exit(4)
         self.fd = self.cast.OpenPipeWireRemote(self.session, dbus.Dictionary(signature="sv")).take()
         return f"pipewiresrc fd={self.fd} path={int(streams[0][0])} always-copy=true"
 
@@ -139,13 +126,19 @@ def stream(pipeline):
             continue
         info = GstVideo.VideoInfo.new_from_caps(sample.get_caps())
         w, h = info.width, info.height
-        if not (0 < w <= 8192 and 0 < h <= 8192 and w*h <= 16777216 and info.stride[0] == w*4):
-            return 5
         data = sample.get_buffer()
-        if data.get_size() < info.offset[0] + w*h*4:
+        layout = GstVideo.buffer_get_video_meta(data) or info
+        stride, offset = layout.stride[0], layout.offset[0]
+        if not (0 < w <= 8192 and 0 < h <= 8192 and w*h <= 16777216):
+            return 5
+        if stride < w*4 or offset + (h-1)*stride + w*4 > data.get_size():
             return 5
         sys.stdout.buffer.write(struct.pack("<II", w, h))
-        sys.stdout.buffer.write(data.extract_dup(info.offset[0], w*h*4))
+        if stride == w*4:
+            sys.stdout.buffer.write(data.extract_dup(offset, w*h*4))
+        else:
+            for y in range(h):
+                sys.stdout.buffer.write(data.extract_dup(offset + y*stride, w*4))
         sys.stdout.buffer.flush()
     return 0
 
@@ -162,9 +155,17 @@ def run():
             source = "v4l2src device=" + device + " ! decodebin"
         elif os.getenv("WAYLAND_DISPLAY") or os.getenv("XDG_SESSION_TYPE") == "wayland":
             portal = Portal()
-            source = portal.open()
+            source = portal.open(3)
         elif os.getenv("DISPLAY"):
-            source = x11()
+            mode = pick("Share on X11", [("Window via desktop portal", "window"),
+                                         ("Entire X11 desktop", "desktop")])
+            if mode == "window":
+                # ximagesrc falls back to the root window for a vanished XID.
+                # Never grant desktop access as a fallback for a window request.
+                portal = Portal()
+                source = portal.open(2)
+            else:
+                source = "ximagesrc use-damage=false ! video/x-raw,framerate=30/1"
         else:
             return 4
         pipeline = Gst.parse_launch(source + " ! videoconvert ! video/x-raw,format=BGRA"
@@ -188,10 +189,11 @@ def watch_parent():
     os._exit(0)
 
 
-threading.Thread(target=watch_parent, daemon=True).start()
-try:
-    sys.exit(run())
-except (ImportError, ValueError, GLib.Error):
-    sys.exit(4)
-except PermissionError:
-    sys.exit(3)
+if __name__ == "__main__":
+    threading.Thread(target=watch_parent, daemon=True).start()
+    try:
+        sys.exit(run())
+    except (ImportError, ValueError, GLib.Error):
+        sys.exit(4)
+    except PermissionError:
+        sys.exit(3)
