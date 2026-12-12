@@ -19,6 +19,12 @@ fn command(source: Source) -> Result<Command> {
     } else {
         return Err(CaptureError::Unsupported);
     };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW keeps the helper console out of the desktop picker.
+        command.creation_flags(0x0800_0000);
+    }
     command.arg(if source == Source::Screen {
         "screen"
     } else {

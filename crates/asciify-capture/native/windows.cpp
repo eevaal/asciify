@@ -18,6 +18,8 @@
 #include <winrt/Windows.Media.MediaProperties.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <atomic>
+#include <mutex>
+#include <string_view>
 #include <thread>
 
 using namespace winrt;
@@ -36,12 +38,14 @@ static void pump() {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (terminal >= 0) throw terminal.load();
     std::this_thread::sleep_for(2ms);
 }
 
 template<class Operation> auto wait_for_result(Operation op) {
-    while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) pump();
+    while (op.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
+        if (terminal >= 0) throw terminal.load();
+        pump();
+    }
     return op.GetResults();
 }
 
@@ -150,21 +154,35 @@ static void camera() {
     auto reader = wait_for_result(capture.CreateFrameReaderAsync(source,
         winrt::Windows::Media::MediaProperties::MediaEncodingSubtypes::Bgra8()));
     reader.AcquisitionMode(MediaFrameReaderAcquisitionMode::Realtime);
+    // TryAcquireLatestFrame belongs in FrameArrived. Do not queue callbacks
+    // behind a slow pipe or allow concurrent writers to interleave samples.
+    static std::mutex writer;
+    static std::atomic<ULONGLONG> last{GetTickCount64()};
+    auto token = reader.FrameArrived([](MediaFrameReader const& sender, auto const&) {
+        std::unique_lock lock(writer, std::try_to_lock);
+        if (!lock || terminal >= 0) return;
+        try {
+            auto frame = sender.TryAcquireLatestFrame();
+            if (!frame) return;
+            auto video = frame.VideoMediaFrame();
+            if (!video || !video.SoftwareBitmap()) throw 5;
+            send_bitmap(video.SoftwareBitmap());
+            last = GetTickCount64();
+            frame.Close();
+        } catch (int code) { terminal = code; }
+          catch (hresult_access_denied const&) { terminal = 3; }
+          catch (...) { terminal = 6; }
+    });
     if (wait_for_result(reader.StartAsync()) != MediaFrameReaderStartStatus::Success) throw 6;
-    auto last = std::chrono::steady_clock::now();
     while (terminal < 0) {
         pump();
-        auto frame = reader.TryAcquireLatestFrame();
-        if (!frame) {
-            if (std::chrono::steady_clock::now() - last > 5s) throw 6;
-            continue;
-        }
-        auto video = frame.VideoMediaFrame();
-        if (!video || !video.SoftwareBitmap()) throw 5;
-        send_bitmap(video.SoftwareBitmap());
-        last = std::chrono::steady_clock::now();
-        frame.Close();
+        auto previous = last.load();
+        if (GetTickCount64() - previous > 5000) terminal = 6;
     }
+    reader.FrameArrived(token);
+    auto stop = reader.StopAsync();
+    while (stop.Status() == winrt::Windows::Foundation::AsyncStatus::Started) pump();
+    stop.GetResults();
     reader.Close();
     capture.Close();
 }
