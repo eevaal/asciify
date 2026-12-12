@@ -1,8 +1,8 @@
 # ASCIIFY
 
-ASCIIFY is a native desktop studio that turns images into ASCII art. It runs on GPUI and uses a standalone Rust CPU engine.
+ASCIIFY is a native desktop studio that turns images and live video into ASCII art. It runs on GPUI and uses a standalone Rust CPU engine.
 
-Studio opens local PNG and JPEG images and includes a built-in orbital sample. The live preview responds to cell density, brightness, contrast, gamma, ink, and tone inversion. The [roadmap](docs/ROADMAP.md) covers capture, optional GPU acceleration, richer rendering, and export.
+Studio opens local PNG and JPEG images and includes a built-in orbital sample. The live preview responds to cell density, brightness, contrast, gamma, ink, and tone inversion. The [roadmap](docs/ROADMAP.md) covers capture qualification, optional GPU acceleration, richer rendering, and export.
 
 ## Run Studio
 
@@ -13,6 +13,12 @@ cargo run --locked --release -p asciify-studio
 ```
 
 Choose **Open image…** or press Ctrl+O on Windows and Linux or Command+O on macOS. To restore the built-in source, choose **Use sample**. **Fullscreen** or F11 expands the preview. Escape returns to the workspace. The status strip shows the CPU engine, input and grid sizes, and the time it took to produce the displayed image. Continuous FPS and frame interval are unavailable for static sources.
+
+## Live preview
+
+Select **Test pattern** to try live rendering without permissions. For real input, choose **Display or window…** or **Camera…** and confirm a source in the picker. Review the [capture prerequisites and test matrix](docs/PLATFORM_SUPPORT.md#live-capture) first. Native adapters are experimental. Capture starts only on request and does not record audio or save frames.
+
+**Stop** clears the preview and stays available in full screen. Wait for **Stopping** to disappear before disconnecting a device. Selecting a different live source queues its picker until the previous session exits. Opening a file or choosing **Use sample** ends live capture. If access is denied, check OS privacy settings before retrying. The status strip counts distinct submissions, capture rate, frame interval and input drops. See the [live benchmark](docs/PERFORMANCE.md#phase-3-live-preview).
 
 ## Core engine
 

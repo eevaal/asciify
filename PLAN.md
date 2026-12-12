@@ -1,6 +1,6 @@
 # Implementation plan
 
-The project owner approved Phase 2.
+The project owner approved Phase 3.
 
 ## Phase 0 — Research & Architecture
 
@@ -30,9 +30,20 @@ The [GPUI Studio milestone](https://github.com/eevaal/asciify/milestone/3) track
 - [x] Add local PNG/JPEG selection, render controls, full-screen mode, and measured status.
 - [x] Verify native startup, resize, redraw coalescing, and CPU image retirement on the [desktop smoke matrix](https://github.com/eevaal/asciify/actions/runs/48828253742). Record [platform prerequisites and atlas diagnostic limits](docs/PLATFORM_SUPPORT.md#studio-smoke-tests).
 
+## Phase 3 — Real-Time Capture
+
+The [Real-Time Capture milestone](https://github.com/eevaal/asciify/milestone/4) tracks [display and window capture](https://github.com/eevaal/asciify/issues/7), [webcams](https://github.com/eevaal/asciify/issues/8) and [bounded live preview](https://github.com/eevaal/asciify/issues/9). Qualification remains open.
+
+- [x] Integrate a three-lease capture pool, replaceable input, bounded rendering, generation checks, explicit stop, source switching and measured live status.
+- [x] Exercise the synthetic 1080p source, slow consumers, saturated buffers, stalled read cancellation, settings, stop/restart and return to static input on macOS.
+- [x] Verify [macOS window and camera delivery](docs/PLATFORM_SUPPORT.md#manual-capture-checks), window-to-camera switching and helper exit on the local desktop.
+- [x] Record the [three-sample CPU preview gap](docs/PERFORMANCE.md#phase-3-live-preview). The visible-window repeat reached 29.94 FPS, with p95 intervals above budget in two samples.
+- [ ] Verify the remaining macOS permission and device cases, Windows and Linux builds and native capture, including Wayland GNOME/KDE picker differences.
+- [x] Complete the [ten-minute lifecycle soak](docs/PERFORMANCE.md#visible-window-repeat-and-lifecycle-soak) with seven synthetic source restarts and sampled memory.
+- [ ] Qualify frame pacing at 30 FPS and characterize visibility-related submission gaps.
+
 ## Later milestones
 
-- [ ] Phase 3 — Implement capture adapters and verify permissions, bounded buffering, device teardown, and CPU live-preview measurements.
 - [ ] Phase 4 — Prototype GPU handoff, implement WGSL and glyph compositing, test CPU fallback, and qualify performance.
 - [ ] Phase 5 — Implement advanced rendering features and versioned presets with fixtures.
 - [ ] Phase 6 — Deliver still export, video playback, and recording with verified local files, cleanup, and licensing.

@@ -14,7 +14,7 @@ Phase 1 starts with core and the CPU renderer. Add the remaining crates and thei
 
 ## Data contracts
 
-Phase 1 implements the CPU frame, settings, cell grid and raster contracts. Phase 2 adds a GPUI presentation adapter for those contracts. Capture sessions, capture timestamps, and export describe later phases.
+Phase 1 implements the CPU frame, settings, cell grid and raster contracts. Phase 2 adds a GPUI presentation adapter for those contracts. Phase 3 adds capture sessions and receipt timestamps. Export remains planned.
 
 | Type or boundary | Contract |
 | --- | --- |
@@ -48,13 +48,19 @@ File inputs retain their latest decoded image for interactive settings changes. 
 
 The session moves from Idle to Starting, Running, Stopping, and back to Idle, with errors surfaced independently of the mailbox. Source changes and stop advance the generation and invalidate pending work. Stop immediately clears the live preview, cancels OS acquisition, closes permissions sessions or interrupts reads, and joins workers away from the UI thread. Keep the device in Stopping until teardown is acknowledged. Closing Studio uses the same path. Reject late outputs from older source or settings generations.
 
+## Live delivery
+
+A dedicated Rust supervisor owns a single helper process for each native session. The helper owns the OS picker and capture handles. Its private stdout pipe carries two little-endian 32-bit dimensions followed by packed BGRA pixels. Status comes from process exit, independently of frame delivery. The Rust receipt clock starts after reading the header. The adapter has no calibrated native timestamp. The local pattern runs directly on its producer thread.
+
+One pending input, one retained sample for settings changes and one producer buffer share three recyclable leases. Each lease is limited to the core area bound (64 MiB of active pixels). A stalled renderer causes pending replacements. If all three leases are held, the reader drains and discards new input. The Studio loop admits one render task at a time. Its single result awaits UI publication and the displayed image retires on replacement. Settings changes mark in-flight output stale. Source changes invalidate the generation and wait for the old render and helper to exit before restarting. Stop drops the pending sample, signals stdin EOF and clears the image. The supervisor terminates and reaps an unresponsive helper after 700 ms. Last-window close and application quit signal cancellation and schedule the join off the UI thread. GPUI limits quit hooks to 200 ms. If the parent exits first, the helper also watches stdin for EOF.
+
 ## Studio and presentation
 
 Studio offers a central preview, a system file picker, an inspector for monochrome rendering controls, and a full-screen preview. One background worker owns the decoded frame, cell scratch buffer, and reusable CPU raster. The UI holds at most one waiting request. It replaces that request when the source or settings change, and a completed result is published only when the waiting slot is empty. A newly selected file can be reloaded even when the path matches the previous file. A decode failure preserves the last published image and identifies the failed source.
 
 Studio packs the CPU raster into one immutable BGRA `RenderImage`. A GPUI canvas presents it through `Window::paint_image` with aspect-ratio fitting. Layout and resize can repaint the same image identity without another CPU conversion. When a new raster is published, `Window::drop_image` retires the previous atlas entry when it is safe to remove. The desktop smoke test exercises replacement while the window is open. See [the source review](RESEARCH.md#gpui-presentation) for the atlas and future GPU handoff.
 
-The status strip refers to the displayed image. Static processing time covers local decode when needed, CPU conversion, rasterization, and BGRA packing. It excludes time waiting in the request slot, GPUI upload, and presentation. Capture FPS, render FPS, and frame interval remain unavailable for static sources. Later capture work follows the [measurement model](PERFORMANCE.md).
+The status strip refers to the displayed image. Static processing time covers local decode when needed, CPU conversion, rasterization, and BGRA packing. It excludes time waiting in the request slot, GPUI upload, and presentation. Capture FPS, render FPS, and frame interval remain unavailable for static sources. Live capture follows the [measurement model](PERFORMANCE.md).
 
 Keep captures, settings, and export local. Opt into the system picker or permission request in direct response to the user. Model denied or revoked permission, disconnection, and an unavailable backend as actionable states. Avoid default logging of media, full paths, source titles, or device identifiers.
 

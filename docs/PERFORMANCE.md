@@ -51,3 +51,39 @@ Show unavailable metrics as unavailable. Use source PTS for playback and a monot
 A packed 1920 × 1080 BGRA frame occupies about 7.9 MiB. A single full-frame pass at 60 FPS moves about 475 MiB/s before driver transfers, upload, atlas storage or display scaling. A 160 × 45 grid at 16 bytes per cell is about 113 KiB. Measure copies at every boundary before choosing full-raster readback.
 
 Start with one pending input, one running render and one pending preview. Count leases held by Studio, GPU staging and capture callbacks separately. An initial GPU limit of three in-flight submissions needs independent validation for backpressure, including retired buffers when the input resizes. Count bytes rather than relying on slot count alone. Use leased buffers for hot paths, release mapped memory promptly and avoid per-cell heap allocation. Add parallel work only after stage measurements justify it.
+
+## Phase 3 live preview
+
+Run the optimized desktop benchmark in a visible window with the default settings. Do not interact with the test window while it samples.
+
+```sh
+cargo run --locked --release -p asciify-studio -- --live-bench
+```
+
+Measured 2026-12-12 on Apple M3 arm64, macOS 27.3 build 26C5047e, WindowServer and the system Metal driver, Rust 1.100.1, GPUI 0.3.0. The [benchmark](../crates/asciify-studio/src/smoke.rs) used the pipeline in 8f95d78 before adding opt-in device diagnostics. The [pattern](../crates/asciify-capture/src/lib.rs) advances a wrapping horizontal ramp from seed 17 by three each frame and combines it with the row index using XOR. Input was 1920 × 1080 BGRA, paced at 30 Hz, neutral CPU conversion with the 8 × 16 reference atlas, 160 × 45 cells and a 1280 × 720 bitmap fitted to the resized Studio window. Each sample covers 60 seconds after a shared 10-second warmup.
+
+| Sample | Received | Input drops | Completed | Submitted | FPS | Processing ms p50 / p95 / p99 | Submission ms p50 / p95 / p99 | Interval ms p50 / p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| 1 | 1799 | 8 | 1792 | 1525 | 25.42 | 8.56 / 12.54 / 14.18 | 31.90 / 36.03 / 36.71 | 33.34 / 33.85 / 36.34 |
+| 2 | 1769 | 18 | 1750 | 746 | 12.43 | 7.89 / 12.19 / 13.67 | 23.08 / 36.98 / 40.82 | 33.33 / 33.73 / 66.59 |
+| 3 | 1798 | 4 | 1795 | 465 | 7.75 | 7.71 / 12.01 / 14.54 | 33.08 / 37.69 / 39.18 | 33.33 / 34.34 / 50.21 |
+
+**Initial run.** Mean submission was 15.20 FPS against the 29.5 FPS floor. The adapter dropped 30 of 5366 inputs (0.56%). Studio completed 5337 renders but submitted only 2736 distinct frames. The three samples contained 8, 34 and 42 one-second windows with no submissions. Visibility and occlusion were not independently logged, so the cause of the gaps is unresolved. Interval percentiles alone miss these stalls. Two earlier attempts were interrupted and excluded. The harness now checks session identity and settings and rejects a missing timing sample.
+
+Processing and submission distributions cover submitted sequences only. The timer starts when the synthetic frame is ready. Submission ends on a successful GPUI paint call. There is no display-present timestamp. Stage counts use independent boundaries, so a frame can span adjacent samples. Peak resident memory reported by macOS time was 132,972,544 bytes for Studio. The smoke test observed preview state clear in 0.006 ms and synthetic shutdown within 26.34 ms, including the test polling delay. See [device results](PLATFORM_SUPPORT.md#live-capture) separately. Per-stage live profiling, native driver memory bounds and Windows/Linux performance runs are still pending.
+
+### Visible-window repeat and lifecycle soak
+
+Run `cargo run --locked --release -p asciify-studio -- --live-soak` for the same three samples followed by repeated resize, tone inversion, live-to-static switching and restart through minute ten. The test checks that each restart receives a frame from its new generation. Closing the test window early fails the run. The quick CI smoke test exercises the same sources without extended sampling.
+
+In the 6f6150e repeat on the same machine, GPUI reported a visible window at all 180 one-second boundaries. No second had zero submissions. This sampling cannot establish visibility between checks or retrospectively explain the first run.
+
+| Sample | Received | Input drops | Completed | Submitted | FPS | Processing ms p50 / p95 / p99 | Submission ms p50 / p95 / p99 | Interval ms p50 / p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| 1 | 1800 | 3 | 1797 | 1797 | 29.95 | 8.34 / 12.89 / 13.96 | 15.46 / 19.87 / 24.22 | 33.33 / 33.72 / 49.95 |
+| 2 | 1799 | 3 | 1796 | 1796 | 29.93 | 9.15 / 13.03 / 14.59 | 15.29 / 29.89 / 30.92 | 33.33 / 50.12 / 50.70 |
+| 3 | 1799 | 1 | 1798 | 1797 | 29.95 | 9.61 / 13.12 / 14.60 | 18.74 / 29.59 / 30.19 | 33.33 / 49.96 / 50.36 |
+
+**Qualification is blocked on frame pacing.** The visible repeat averaged 29.94 FPS (5390 submissions in 180 seconds) and 7 of 5398 inputs were dropped (0.13%). Throughput and input drops meet the targets, but the second and third p95 intervals exceeded the 41.67 ms limit. These synthetic runs do not establish camera or display throughput.
+
+The 600.50-second synthetic soak completed seven resize, settings, switch and restart cycles with no pool saturation. Studio RSS sampled every five seconds from 00:15 through 10:02 ranged from 44,272 to 67,584 KiB. It was 59,504 KiB at 00:15 and 46,768 KiB at the final sample. These observations cover the Studio process, excluding native device helpers and separate driver allocations. The last minute ended with GPUI reporting the window invisible, 1663 received, 72 pending replacements and only 22 submissions. Visibility was sampled once at that minute boundary. The test still observed a fresh generation on restart, then preview clear in 0.107 ms and synthetic stop within 229.96 ms. The lifecycle assertions passed independently of the pacing criteria.
