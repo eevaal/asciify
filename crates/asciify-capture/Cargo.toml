@@ -1,0 +1,18 @@
+[package]
+name = "asciify-capture"
+description = "Bounded, cancellable local video sources for ASCIIFY"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+asciify-core = { path = "../asciify-core" }
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+cc = "1"

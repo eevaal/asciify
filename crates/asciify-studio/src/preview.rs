@@ -1,6 +1,8 @@
 use std::{error::Error, io, sync::Arc, time::Duration};
 
-use asciify_core::{CpuConverter, Frame, FrameError, GridSize, Ink, PixelFormat, RenderSettings};
+use asciify_core::{
+    CpuConverter, Frame, FrameError, FrameView, GridSize, Ink, PixelFormat, RenderSettings,
+};
 use asciify_renderer::{RasterError, RgbaSurface, rasterize};
 use gpui::RenderImage;
 
@@ -29,11 +31,10 @@ impl PreviewRenderer {
 
     pub(crate) fn render(
         &mut self,
-        frame: &Frame,
+        input: FrameView<'_>,
         settings: RenderSettings<'_>,
     ) -> Result<Preview, PreviewError> {
         let started = std::time::Instant::now();
-        let input = frame.view();
         let cells = self.converter.convert(input, settings)?;
         rasterize(cells, &mut self.surface)?;
         let (width, height) = self.surface.dimensions();
@@ -103,7 +104,9 @@ mod tests {
     fn sample_produces_a_single_render_image_with_measured_geometry() {
         let mut renderer = PreviewRenderer::new().unwrap();
         let frame = orbital_sample(0).unwrap();
-        let result = renderer.render(&frame, RenderSettings::default()).unwrap();
+        let result = renderer
+            .render(frame.view(), RenderSettings::default())
+            .unwrap();
         assert_eq!(result.input, (640, 400));
         assert_eq!((result.grid.columns(), result.grid.rows()), (160, 50));
         assert_eq!(result.image.frame_count(), 1);

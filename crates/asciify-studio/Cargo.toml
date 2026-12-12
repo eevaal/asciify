@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+asciify-capture = { path = "../asciify-capture" }
 asciify-core = { path = "../asciify-core" }
 asciify-renderer = { path = "../asciify-renderer" }
 gpui = { version = "=0.3.0", default-features = false }

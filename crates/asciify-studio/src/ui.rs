@@ -1,3 +1,4 @@
+use asciify_capture::Source;
 use asciify_core::Ink;
 use gpui::{
     Context, Corners, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
@@ -111,6 +112,18 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .children(self.live.as_ref().map(|live| {
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .text_color(rgb(ACCENT))
+                            .children(fullscreen.then(|| live.label()))
+                            .children(
+                                (!live.stopping)
+                                    .then(|| button("stop", "Stop", Command::Stop, true, cx)),
+                            )
+                    }))
                     .child(button(
                         "fullscreen",
                         if fullscreen {
@@ -139,10 +152,13 @@ impl Studio {
     }
 
     fn source_bar(&self, cx: &Context<Self>) -> Div {
-        let source: SharedString = self
-            .displayed_source
-            .as_ref()
-            .map_or_else(|| "No image".into(), |source| source.label().into());
+        let source: SharedString = if let Some(live) = &self.live {
+            live.label().into()
+        } else {
+            self.displayed_source
+                .as_ref()
+                .map_or_else(|| "No image".into(), |source| source.label().into())
+        };
         div()
             .flex()
             .items_center()
@@ -202,6 +218,10 @@ impl Studio {
                 Some(preview) => {
                     let image = preview.image.clone();
                     let probe = self.probe.clone();
+                    let live = self.live.as_ref().and_then(|l| {
+                        l.displayed
+                            .map(|meta| (l.meter.clone(), meta, preview.processing))
+                    });
                     div()
                         .id("ascii-preview")
                         .role(Role::Image)
@@ -226,6 +246,9 @@ impl Studio {
                                         false,
                                     ) {
                                         Ok(()) => {
+                                            if let Some((meter, meta, processing)) = live {
+                                                meter.borrow_mut().paint(meta, processing);
+                                            }
                                             if let Some(probe) = probe {
                                                 probe.painted.set(Some(id));
                                             }
@@ -242,7 +265,9 @@ impl Studio {
                 }
                 None => div()
                     .text_color(rgb(MUTED))
-                    .child(if self.is_rendering() {
+                    .child(if self.live.is_some() {
+                        "Waiting for capture…"
+                    } else if self.is_rendering() {
                         "Preparing preview…"
                     } else {
                         "Open a PNG or JPEG to preview it."
@@ -267,6 +292,45 @@ impl Studio {
                     .flex_col()
                     .p_5()
                     .gap_5()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child("Live source"))
+                            .child(button(
+                                "screen",
+                                "Display or window…",
+                                Command::Capture(Source::Screen),
+                                false,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .child(
+                                        button(
+                                            "camera",
+                                            "Camera…",
+                                            Command::Capture(Source::Camera),
+                                            false,
+                                            cx,
+                                        )
+                                        .flex_1(),
+                                    )
+                                    .child(
+                                        button(
+                                            "pattern",
+                                            "Test pattern",
+                                            Command::Capture(Source::Pattern),
+                                            false,
+                                            cx,
+                                        )
+                                        .flex_1(),
+                                    ),
+                            ),
+                    )
                     .child(
                         div()
                             .flex()
@@ -361,6 +425,18 @@ impl Studio {
     }
 
     fn status(&self) -> Div {
+        let (capture, render, interval) = self.live.as_ref().map_or_else(
+            || ("N/A".into(), "N/A".into(), "N/A".into()),
+            |live| live.meter.borrow().status(),
+        );
+        let drops = self
+            .live
+            .as_ref()
+            .and_then(|live| live.session.as_ref())
+            .map(|session| {
+                let counts = session.counts();
+                metric("Dropped", (counts.replaced + counts.saturated).to_string())
+            });
         let (input, grid, processing, backend) = self.preview.as_ref().map_or_else(
             || ("—".into(), "—".into(), "—".into(), "—"),
             |preview| {
@@ -389,9 +465,10 @@ impl Studio {
             .child(metric("Input", input))
             .child(metric("Grid", grid))
             .child(metric("Processing", processing))
-            .child(metric("Capture FPS", "N/A"))
-            .child(metric("Render FPS", "N/A"))
-            .child(metric("Frame time", "N/A"))
+            .child(metric("Capture FPS", capture))
+            .child(metric("Render FPS", render))
+            .child(metric("Frame time", interval))
+            .children(drops)
     }
 }
 

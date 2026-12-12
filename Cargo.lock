@@ -217,6 +217,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "asciify-capture"
+version = "0.1.0"
+dependencies = [
+ "asciify-core",
+ "cc",
+]
+
+[[package]]
 name = "asciify-core"
 version = "0.1.0"
 dependencies = [
@@ -236,6 +244,7 @@ dependencies = [
 name = "asciify-studio"
 version = "0.1.0"
 dependencies = [
+ "asciify-capture",
  "asciify-core",
  "asciify-renderer",
  "gpui",

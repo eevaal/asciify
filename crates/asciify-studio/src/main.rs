@@ -7,6 +7,7 @@
 
 use std::{cell::Cell, path::PathBuf, process::ExitCode, rc::Rc};
 
+mod live;
 mod preview;
 mod smoke;
 mod studio;
@@ -18,9 +19,9 @@ use studio::{Studio, bind_keys};
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
-    let smoke_mode = args
-        .next()
-        .is_some_and(|argument| argument == "--smoke-test");
+    let mode = args.next();
+    let benchmark = mode.as_deref().is_some_and(|arg| arg == "--live-bench");
+    let smoke_mode = benchmark || mode.as_deref().is_some_and(|arg| arg == "--smoke-test");
     let first_option = if smoke_mode { args.next() } else { None };
     let check_fullscreen = first_option
         .as_deref()
@@ -59,7 +60,7 @@ fn main() -> ExitCode {
                 cx.update(|cx| cx.activate(true));
                 if let Some(probe) = probe {
                     if let Err(error) =
-                        smoke::run(window, cx, probe, check_fullscreen, smoke_file).await
+                        smoke::run(window, cx, probe, check_fullscreen, smoke_file, benchmark).await
                     {
                         eprintln!("Studio smoke failed: {error}");
                         startup_failed.set(true);
@@ -75,6 +76,7 @@ fn main() -> ExitCode {
         })
         .detach();
     });
+    live::join_on_exit();
     if failed.get() {
         ExitCode::FAILURE
     } else {

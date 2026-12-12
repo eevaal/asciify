@@ -25,6 +25,7 @@ pub(crate) async fn run(
     probe: Rc<Probe>,
     check_fullscreen: bool,
     file: Option<PathBuf>,
+    benchmark: bool,
 ) -> Result<(), String> {
     const BURSTS: u32 = 12;
 
@@ -172,7 +173,7 @@ pub(crate) async fn run(
     if check_fullscreen {
         println!("Studio smoke passed: entered and exited native fullscreen.");
     }
-    Ok(())
+    live_smoke(handle, cx, benchmark).await
 }
 
 fn did_paint(studio: &Studio, probe: &Probe) -> bool {
@@ -199,4 +200,154 @@ async fn wait_until(
             .timer(Duration::from_millis(25))
             .await;
     }
+}
+
+async fn live_smoke(
+    handle: WindowHandle<Studio>,
+    cx: &mut AsyncApp,
+    benchmark: bool,
+) -> Result<(), String> {
+    use asciify_capture::Source::Pattern;
+    let command = |cx: &mut AsyncApp, command| {
+        handle
+            .update(cx, |studio, window, cx| studio.run(command, window, cx))
+            .map_err(|e| e.to_string())
+    };
+    command(cx, Command::Reset)?;
+    command(cx, Command::Capture(Pattern))?;
+    for pass in 0..2 {
+        wait_until(cx, "distinct live submissions", |cx| {
+            handle
+                .update(cx, |s, _, _| {
+                    s.live.as_ref().is_some_and(|l| {
+                        !l.stopping
+                            && l.meter.borrow().submitted >= 3
+                            && l.displayed.is_some_and(|m| m.generation == s.generation)
+                    }) && s.preview.as_ref().is_some_and(|p| {
+                        p.input == (1920, 1080) && p.grid.columns() == 160 && p.grid.rows() == 45
+                    })
+                })
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+        if pass == 0 {
+            command(cx, Command::Capture(Pattern))?;
+        }
+    }
+    if benchmark {
+        cx.background_executor()
+            .timer(Duration::from_secs(10))
+            .await;
+        measure(handle, cx).await?;
+    }
+    command(cx, Command::Columns(-8))?;
+    wait_until(cx, "live settings", |cx| {
+        handle
+            .update(cx, |s, _, _| {
+                s.preview.as_ref().is_some_and(|p| p.grid.columns() == 152)
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    let start = Instant::now();
+    command(cx, Command::Stop)?;
+    if handle
+        .update(cx, |s, _, _| s.preview.is_some())
+        .map_err(|e| e.to_string())?
+    {
+        return Err("stop did not clear preview".into());
+    }
+    let clear = start.elapsed();
+    wait_until(cx, "capture teardown", |cx| {
+        handle
+            .update(cx, |s, _, _| s.live.is_none() && s.preview.is_none())
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    println!(
+        "Live smoke passed: switch, settings, clear {clear:?}, stopped {:?}",
+        start.elapsed()
+    );
+    command(cx, Command::Capture(Pattern))?;
+    command(cx, Command::Sample)?;
+    wait_until(cx, "return to static source", |cx| {
+        handle
+            .update(cx, |s, _, _| {
+                s.live.is_none() && s.displayed_source == Some(Source::default())
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), String> {
+    let generation = handle
+        .update(cx, |s, _, _| s.generation)
+        .map_err(|e| e.to_string())?;
+    let snapshot = |cx: &mut AsyncApp, reset: bool| {
+        handle
+            .update(cx, |studio, _, _| {
+                let live = studio.live.as_ref()?;
+                if studio.generation != generation
+                    || live.stopping
+                    || studio.controls != crate::worker::Controls::default()
+                {
+                    return None;
+                }
+                let counts = live.session.as_ref()?.counts();
+                let mut meter = live.meter.borrow_mut();
+                let timings = if reset {
+                    meter.timings.replace(Vec::with_capacity(2048))
+                } else {
+                    None
+                };
+                Some((
+                    counts.received,
+                    counts.replaced + counts.saturated,
+                    meter.completed,
+                    meter.submitted,
+                    timings,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .ok_or("live benchmark interrupted".to_owned())
+    };
+    let mut before = snapshot(cx, true)?;
+    for sample in 1..=3 {
+        let start = Instant::now();
+        let mut prev = before.3;
+        let mut windows = Vec::new();
+        for second in 1..=60 {
+            let delay = Duration::from_secs(second).saturating_sub(start.elapsed());
+            cx.background_executor().timer(delay).await;
+            let after = snapshot(cx, second == 60)?;
+            windows.push(after.3 - prev);
+            prev = after.3;
+            if second == 60 {
+                let elapsed = start.elapsed().as_secs_f64();
+                let timings = after.4.as_ref().ok_or("measurement session changed")?;
+                if timings.is_empty() {
+                    return Err("no live paints".into());
+                }
+                println!(
+                    "sample {sample} received={} dropped={} rendered={} submitted={} fps={:.2} per_second={windows:?}",
+                    after.0 - before.0,
+                    after.1 - before.1,
+                    after.2 - before.2,
+                    after.3 - before.3,
+                    (after.3 - before.3) as f64 / elapsed
+                );
+                for (i, label) in ["processing", "submission", "interval"].iter().enumerate() {
+                    let mut sorted = timings.iter().map(|row| row[i]).collect::<Vec<_>>();
+                    sorted.sort_unstable();
+                    let ms = [50, 95, 99].map(|p| {
+                        sorted[(sorted.len() * p).div_ceil(100) - 1].as_secs_f64() * 1000.
+                    });
+                    println!("{label} p50/p95/p99 ms {ms:.2?}");
+                }
+                before = after;
+            }
+        }
+    }
+    Ok(())
 }

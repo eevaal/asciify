@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/asciify-core", "crates/asciify-renderer", "crates/asciify-studio"]
+members = ["crates/asciify-capture", "crates/asciify-core", "crates/asciify-renderer", "crates/asciify-studio"]
 resolver = "3"
 
 [workspace.package]

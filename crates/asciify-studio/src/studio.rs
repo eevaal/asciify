@@ -42,6 +42,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 pub(crate) enum Command {
     Open,
     Sample,
+    Capture(asciify_capture::Source),
+    Stop,
     Fullscreen,
     Reset,
     Columns(i16),
@@ -62,7 +64,9 @@ pub(crate) struct Studio {
     pub(crate) probe: Option<Rc<Probe>>,
     source: Source,
     source_version: u64,
-    pending: Option<Request>,
+    pub(crate) pending: Option<Request>,
+    pub(crate) live: Option<crate::live::Live>,
+    pub(crate) generation: u64,
     worker: Option<Worker>,
 }
 
@@ -87,6 +91,8 @@ impl Studio {
             source: Source::default(),
             source_version: 0,
             pending: None,
+            live: None,
+            generation: 0,
             worker: Some(Worker::default()),
         };
         studio.refresh(window, cx);
@@ -100,6 +106,8 @@ impl Studio {
     pub(crate) fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.controls;
         match command {
+            Command::Capture(source) => return self.capture(source, window, cx),
+            Command::Stop => return self.stop_live(window, cx),
             Command::Open => {
                 self.open_file(window, cx);
                 return;
@@ -134,6 +142,11 @@ impl Studio {
             Command::Invert => self.controls.inverted = !self.controls.inverted,
         }
         if before != self.controls {
+            if let Some(live) = self.live.as_mut().filter(|live| !live.stopping) {
+                live.change_settings();
+                cx.notify();
+                return;
+            }
             self.refresh(window, cx);
         }
     }
@@ -172,7 +185,12 @@ impl Studio {
         .detach();
     }
 
-    pub(crate) fn select_file(&mut self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn select_file(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.source_version = self.source_version.wrapping_add(1);
         self.select_source(
             Source::File {
@@ -187,9 +205,10 @@ impl Studio {
     pub(crate) fn select_source(
         &mut self,
         source: Source,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.stop_live(window, cx);
         self.source = source;
         self.refresh(window, cx);
     }
@@ -215,6 +234,7 @@ impl Studio {
             .pending
             .take()
             .expect("pending request checked before taking the worker");
+        let generation = self.generation;
         let task = cx.background_spawn(async move {
             let result = worker.render(&request);
             (worker, request.source, result)
@@ -224,7 +244,7 @@ impl Studio {
             let _ = this.update_in(cx, |studio, window, cx| {
                 studio.worker = Some(worker);
                 // Only commit output when no newer request is waiting for the worker.
-                if studio.pending.is_none() {
+                if studio.pending.is_none() && studio.generation == generation {
                     match result {
                         Ok(preview) => {
                             studio.replace_preview(preview, window);
@@ -245,7 +265,14 @@ impl Studio {
         .detach();
     }
 
-    fn replace_preview(&mut self, preview: Preview, window: &mut Window) {
+    pub(crate) fn clear_preview(&mut self, window: &mut Window) {
+        self.displayed_source = None;
+        if let Some(previous) = self.preview.take() {
+            retire(window, previous.image);
+        }
+    }
+
+    pub(crate) fn replace_preview(&mut self, preview: Preview, window: &mut Window) {
         if let Some(probe) = &self.probe {
             probe.published.set(probe.published.get() + 1);
         }

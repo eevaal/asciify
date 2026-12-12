@@ -61,7 +61,7 @@ impl Default for Controls {
 }
 
 impl Controls {
-    fn settings(self) -> Result<RenderSettings<'static>, SettingsError> {
+    pub(crate) fn settings(self) -> Result<RenderSettings<'static>, SettingsError> {
         let tone = Tone::new(
             f64::from(self.brightness) / 100.0,
             f64::from(self.contrast) / 100.0,
@@ -109,7 +109,7 @@ impl Worker {
             .renderer
             .as_mut()
             .ok_or("preview renderer was not initialized")?;
-        let mut preview = renderer.render(frame, request.controls.settings()?)?;
+        let mut preview = renderer.render(frame.view(), request.controls.settings()?)?;
         preview.processing = started.elapsed();
         Ok(preview)
     }
