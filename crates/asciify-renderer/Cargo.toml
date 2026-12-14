@@ -9,7 +9,8 @@ repository.workspace = true
 publish = false
 
 [features]
-gpu-probe = ["dep:wgpu", "dep:pollster"]
+gpu-probe = ["gpu"]
+gpu = ["dep:wgpu", "dep:pollster"]
 
 [dependencies]
 wgpu = { version = "=31.0.1", optional = true, default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }

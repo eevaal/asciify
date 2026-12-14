@@ -1,6 +1,9 @@
-//! Experimental readback from an uploaded ASCII grid. No source conversion or UI.
+//! Frame conversion and readback for the optional GPU renderer and handoff probe.
 //! One staging slot per probe. Construct and run on a background worker.
 
+mod convert;
+
+use asciify_core::{FrameView, RenderSettings};
 use std::{
     sync::{
         Arc,
@@ -199,6 +202,7 @@ pub struct Handoff {
     cells: wgpu::Buffer,
     staging: wgpu::Buffer,
     compositor: Option<Compositor>,
+    conversion: Option<convert::Conversion>,
     upload: Vec<u8>,
     surface: RgbaSurface,
 }
@@ -207,10 +211,25 @@ impl Handoff {
     /// Request a native device and allocate a fixed set of buffers for one geometry.
     pub fn new(geometry: GridGeometry, path: Path) -> Result<Self, ProbeError> {
         let layout = Layout::new(geometry)?;
+        if wgpu::Instance::enabled_backend_features().is_empty() {
+            return Err(ProbeError::Unsupported);
+        }
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
             .map_err(|_| ProbeError::Unsupported)?;
         let info = adapter.get_info();
+        let downlevel = adapter.get_downlevel_capabilities();
+        if !downlevel
+            .flags
+            .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
+            || (path == Path::Bitmap
+                && !adapter
+                    .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+                    .allowed_usages
+                    .contains(wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC))
+        {
+            return Err(ProbeError::Unsupported);
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
             .map_err(|_| ProbeError::Unsupported)?;
         let limits = device.limits();
@@ -251,6 +270,7 @@ impl Handoff {
             cells,
             staging,
             compositor,
+            conversion: None,
             adapter: format!(
                 "{:?} {} {} {}",
                 info.backend, info.name, info.driver, info.driver_info
@@ -283,9 +303,60 @@ impl Handoff {
         let glyphs = grid.glyphs();
         self.upload[..glyphs.len()].copy_from_slice(glyphs);
         self.queue.write_buffer(&self.cells, 0, &self.upload);
+        self.finish(
+            self.device.create_command_encoder(&Default::default()),
+            grid.ink(),
+        )
+    }
+
+    pub(crate) fn geometry(&self) -> GridGeometry {
+        self.geometry
+    }
+
+    pub(crate) fn render_frame(
+        &mut self,
+        frame: FrameView<'_>,
+        settings: RenderSettings<'_>,
+    ) -> Result<Vec<u8>, ProbeError> {
+        if self.failed.load(Ordering::Acquire) {
+            return Err(ProbeError::Device);
+        }
+        let bytes = u64::from(frame.width()) * u64::from(frame.height()) * 4;
+        if self
+            .conversion
+            .as_ref()
+            .is_none_or(|c| c.capacity() < bytes)
+        {
+            self.conversion = Some(convert::Conversion::new(self, bytes)?);
+        }
+        if self.failed.load(Ordering::Acquire) {
+            return Err(ProbeError::Device);
+        }
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.conversion.as_ref().ok_or(ProbeError::Device)?.encode(
+            self,
+            frame,
+            settings,
+            &mut encoder,
+        )?;
+        self.finish(encoder, settings.ink())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn destroy_device(&self) {
+        self.device.destroy();
+        self.device
+            .poll(wgpu::PollType::Poll)
+            .expect("poll destroyed device");
+    }
+
+    fn finish(
+        &mut self,
+        mut encoder: wgpu::CommandEncoder,
+        ink: Ink,
+    ) -> Result<Vec<u8>, ProbeError> {
         if let Some(pass) = &self.compositor {
-            let dark = u32::from(grid.ink() == Ink::DarkOnLight);
+            let dark = u32::from(ink == Ink::DarkOnLight);
             self.queue.write_buffer(&pass.ink, 0, &dark.to_le_bytes());
             pass.encode(
                 &mut encoder,
@@ -322,8 +393,14 @@ impl Handoff {
             if self.compositor.is_some() {
                 unpack(&mapped, &self.layout)
             } else {
-                let cells = CellGrid::new(self.geometry, grid.ink(), &mapped[..glyphs.len()])
-                    .map_err(|_| ProbeError::Raster)?;
+                #[cfg(test)]
+                self.upload.copy_from_slice(&mapped);
+                let cells = CellGrid::new(
+                    self.geometry,
+                    ink,
+                    &mapped[..self.geometry.size().cell_count()],
+                )
+                .map_err(|_| ProbeError::Raster)?;
                 rasterize(cells, &mut self.surface).map_err(|_| ProbeError::Raster)?;
                 // Monochrome RGBA and BGRA have identical channel bytes.
                 Ok(self.surface.pixels().to_vec())
@@ -386,6 +463,45 @@ mod tests {
             Layout::new(geometry(1024, 129)).unwrap_err(),
             ProbeError::Geometry
         );
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn gpu_bins_match_cpu_at_and_around_thresholds() {
+        use asciify_core::{CpuConverter, GlyphRamp, PixelFormat, Tone};
+        let mut cpu = CpuConverter::default();
+        let mut gpu = Handoff::new(geometry(1, 1), Path::Cells).unwrap();
+        let frame = FrameView::new(&[0, 0, 0, 255], 1, 1, 4, PixelFormat::Rgba8).unwrap();
+        let printable: String = (' '..='~').collect();
+        for ramp in ["@", " .+#", printable.as_str()] {
+            for boundary in 0..=ramp.len() {
+                for offset in [-0.000_001, 0.0, 0.000_001] {
+                    let value = (boundary as f64 / ramp.len() as f64 + offset).clamp(0.0, 1.0);
+                    let settings = RenderSettings::new(
+                        1,
+                        1,
+                        GlyphMetrics::REFERENCE,
+                        GlyphRamp::new(ramp).unwrap(),
+                        Tone::new(value, 1.0, 1.0, false).unwrap(),
+                        Ink::LightOnDark,
+                    )
+                    .unwrap();
+                    let expected = cpu.convert(frame, settings).unwrap().glyphs()[0];
+                    gpu.render_frame(frame, settings).unwrap();
+                    let actual = gpu.upload[0];
+                    // Binary quarter steps are exact. A non-binary boundary
+                    // can round to either adjacent bin in f32 versus f64.
+                    if offset == 0.0 && ramp.len() == 95 {
+                        assert!(
+                            expected.abs_diff(actual) <= 1,
+                            "{boundary} {expected} {actual}"
+                        );
+                    } else {
+                        assert_eq!(actual, expected, "{value} with {} bins", ramp.len());
+                    }
+                }
+            }
+        }
     }
 
     #[test]

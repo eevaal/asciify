@@ -1,6 +1,8 @@
 //! Bounded CPU surfaces used to rasterize ASCIIFY cell grids.
 
 mod cpu;
+mod frame;
+pub use frame::{Backend, FrameRenderer};
 
 use std::{collections::TryReserveError, fmt};
 
@@ -129,5 +131,5 @@ mod tests {
     }
 }
 
-#[cfg(feature = "gpu-probe")]
+#[cfg(feature = "gpu")]
 pub mod handoff;

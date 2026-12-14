@@ -101,7 +101,7 @@ pub fn rasterize(grid: CellGrid<'_>, target: &mut RgbaSurface) -> Result<(), Ras
 }
 
 /// One little-endian bit mask per scanline, including the reference fallback.
-#[cfg(feature = "gpu-probe")]
+#[cfg(feature = "gpu")]
 pub(super) fn packed_atlas() -> Vec<u8> {
     INDICES
         .iter()
