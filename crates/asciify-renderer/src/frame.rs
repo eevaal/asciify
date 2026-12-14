@@ -132,6 +132,52 @@ mod tests {
 
     #[test]
     #[ignore = "requires a native GPU adapter"]
+    fn reference_pattern_matches_at_preview_scales() {
+        // The same BGRA wave and initial phase as the paced Studio source.
+        let mut cpu = FrameRenderer::new(Backend::Cpu).unwrap();
+        let mut cells = FrameRenderer::new(Backend::Gpu(Path::Cells)).unwrap();
+        let mut bitmap = FrameRenderer::new(Backend::Gpu(Path::Bitmap)).unwrap();
+        for (width, height, columns) in [
+            (1280, 720, 80),
+            (1920, 1080, 160),
+            (3840, 2160, 160),
+            (3840, 2160, 240),
+            (1280, 720, 240),
+        ] {
+            let mut bytes = vec![0; width * height * 4];
+            for (y, row) in bytes.chunks_exact_mut(width * 4).enumerate() {
+                for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let wave = (x as u8).wrapping_add(17);
+                    *pixel = [wave, y as u8, wave ^ y as u8, 255];
+                }
+            }
+            let frame = FrameView::new(
+                &bytes,
+                width as u32,
+                height as u32,
+                width * 4,
+                PixelFormat::Bgra8,
+            )
+            .unwrap();
+            let settings = RenderSettings::new(
+                columns,
+                240,
+                GlyphMetrics::REFERENCE,
+                GlyphRamp::default(),
+                Tone::default(),
+                Ink::LightOnDark,
+            )
+            .unwrap();
+            println!("Comparing {width}x{height} at {columns} columns");
+            compare(&mut cpu, &mut cells, frame, settings);
+            compare(&mut cpu, &mut bitmap, frame, settings);
+            assert_eq!(cells.backend(), Backend::Gpu(Path::Cells));
+            assert_eq!(bitmap.backend(), Backend::Gpu(Path::Bitmap));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
     fn gpu_conversion_and_loss_recovery() {
         let bytes: Vec<u8> = (0..(37 * 19 * 4 + 19))
             .map(|n| (n * 79 + n / 5) as u8)
