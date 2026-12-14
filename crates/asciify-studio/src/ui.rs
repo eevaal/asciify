@@ -21,6 +21,20 @@ const ACCENT_INK: u32 = 0x19220f;
 
 impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "gpu-probe")]
+        if let Some(label) = self.probe.as_ref().and_then(|p| p.handoff.get()) {
+            return div()
+                .id("handoff-probe")
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(rgb(ROOT))
+                .text_color(rgb(TEXT))
+                .p_5()
+                .gap_3()
+                .child(label)
+                .child(self.canvas().flex_1());
+        }
         let fullscreen = window.is_fullscreen();
         let root = div()
             .id("studio")
@@ -237,6 +251,8 @@ impl Studio {
                                     let fitted =
                                         ObjectFit::Contain.get_bounds(bounds, image.size(0));
                                     let id = image.id;
+                                    #[cfg(feature = "gpu-probe")]
+                                    let started = probe.as_ref().map(|_| std::time::Instant::now());
                                     match window.paint_image(
                                         bounds,
                                         fitted,
@@ -249,8 +265,16 @@ impl Studio {
                                             if let Some((meter, meta, processing)) = live {
                                                 meter.borrow_mut().paint(meta, processing);
                                             }
-                                            if let Some(probe) = probe {
-                                                probe.painted.set(Some(id));
+                                            if let Some(probe) = probe
+                                                && probe.painted.replace(Some(id)) != Some(id)
+                                            {
+                                                #[cfg(feature = "gpu-probe")]
+                                                if let Some(started) = started {
+                                                    let end = std::time::Instant::now();
+                                                    probe
+                                                        .paint_timing
+                                                        .set(Some((end, end - started)));
+                                                }
                                             }
                                         }
                                         Err(error) => {

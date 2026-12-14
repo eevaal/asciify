@@ -15,6 +15,8 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Run {
+    #[cfg(feature = "gpu-probe")]
+    Handoff,
     Quick,
     Benchmark,
     Soak,
@@ -23,6 +25,10 @@ pub(crate) enum Run {
 #[derive(Default)]
 pub(crate) struct Probe {
     pub(crate) painted: Cell<Option<ImageId>>,
+    #[cfg(feature = "gpu-probe")]
+    pub(crate) paint_timing: Cell<Option<(Instant, Duration)>>,
+    #[cfg(feature = "gpu-probe")]
+    pub(crate) handoff: Cell<Option<&'static str>>,
     pub(crate) published: Cell<u32>,
 }
 
@@ -42,6 +48,11 @@ pub(crate) async fn run(
             .map_err(|error| error.to_string())
     })
     .await?;
+
+    #[cfg(feature = "gpu-probe")]
+    if benchmark == Run::Handoff {
+        return crate::gpu_probe::run(handle, cx, &probe).await;
+    }
 
     let columns = handle
         .update(cx, |studio, window, cx| {

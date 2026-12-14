@@ -100,6 +100,23 @@ pub fn rasterize(grid: CellGrid<'_>, target: &mut RgbaSurface) -> Result<(), Ras
     Ok(())
 }
 
+/// One little-endian bit mask per scanline, including the reference fallback.
+#[cfg(feature = "gpu-probe")]
+pub(super) fn packed_atlas() -> Vec<u8> {
+    INDICES
+        .iter()
+        .flat_map(|&index| {
+            LIGHT_ATLAS[index].iter().flat_map(|row| {
+                let mut bits = 0u32;
+                for x in 0..WIDTH {
+                    bits |= u32::from(row[x * 4] != 0) << x;
+                }
+                bits.to_le_bytes()
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

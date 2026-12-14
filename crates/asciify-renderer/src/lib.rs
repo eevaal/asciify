@@ -128,3 +128,6 @@ mod tests {
         assert_eq!(surface.dimensions(), (4, 4));
     }
 }
+
+#[cfg(feature = "gpu-probe")]
+pub mod handoff;

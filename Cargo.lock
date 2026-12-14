@@ -238,6 +238,8 @@ version = "0.1.0"
 dependencies = [
  "asciify-core",
  "image",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

@@ -1,12 +1,18 @@
 //! ASCIIFY Studio native application.
 
 #![cfg_attr(
-    all(target_os = "windows", not(debug_assertions)),
+    all(
+        target_os = "windows",
+        not(debug_assertions),
+        not(feature = "gpu-probe")
+    ),
     windows_subsystem = "windows"
 )]
 
 use std::{cell::Cell, path::PathBuf, process::ExitCode, rc::Rc};
 
+#[cfg(feature = "gpu-probe")]
+mod gpu_probe;
 mod live;
 mod preview;
 mod smoke;
@@ -21,6 +27,13 @@ fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let mode = args.next();
     let benchmark = match mode.as_deref().and_then(|arg| arg.to_str()) {
+        #[cfg(feature = "gpu-probe")]
+        Some("--gpu-handoff") => Some(smoke::Run::Handoff),
+        #[cfg(not(feature = "gpu-probe"))]
+        Some("--gpu-handoff") => {
+            eprintln!("Rebuild Studio with --features gpu-probe to run --gpu-handoff.");
+            return ExitCode::FAILURE;
+        }
         Some("--live-bench") => Some(smoke::Run::Benchmark),
         Some("--live-soak") => Some(smoke::Run::Soak),
         Some("--smoke-test") => Some(smoke::Run::Quick),

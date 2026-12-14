@@ -8,7 +8,12 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+gpu-probe = ["dep:wgpu", "dep:pollster"]
+
 [dependencies]
+wgpu = { version = "=31.0.1", optional = true, default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }
+pollster = { version = "0.4", optional = true }
 asciify-core = { path = "../asciify-core" }
 
 [dev-dependencies]
