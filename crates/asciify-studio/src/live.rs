@@ -21,6 +21,8 @@ pub(crate) fn join_on_exit() {
     }
 }
 
+pub(crate) const TIMING_CAPACITY: usize = 4096;
+
 #[derive(Default)]
 pub(crate) struct Meter {
     pub(crate) submitted: u64,
@@ -32,6 +34,13 @@ pub(crate) struct Meter {
 }
 
 impl Meter {
+    // Keep the single publication slot until GPUI has painted it. A hidden or
+    // slow window must not hold the producer indefinitely.
+    fn awaiting_paint(&self, frame: FrameMeta, now: Instant) -> bool {
+        self.last.is_none_or(|(seq, _)| seq < frame.sequence)
+            && now.saturating_duration_since(frame.received) < Duration::from_millis(30)
+    }
+
     pub(crate) fn paint(&mut self, meta: FrameMeta, processing: Duration) {
         if self.last.is_some_and(|(seq, _)| seq >= meta.sequence) {
             return;
@@ -41,7 +50,7 @@ impl Meter {
         self.last = Some((meta.sequence, now));
         self.submitted += 1;
         if let Some(timings) = &mut self.timings
-            && timings.len() < 2048
+            && timings.len() < TIMING_CAPACITY
         {
             timings.push([
                 processing,
@@ -130,6 +139,7 @@ impl Live {
             Source::Screen => "Display / window",
             Source::Camera => "Camera",
             Source::Pattern => "Test pattern",
+            Source::Pattern60 => "Test pattern (60 FPS)",
         };
         format!("{state} · {source}")
     }
@@ -160,8 +170,8 @@ impl Studio {
         self.pending = None;
         self.error = None;
         let diagnostics = std::env::args_os()
-            .nth(1)
-            .is_some_and(|arg| arg == "--capture-check");
+            .skip(1)
+            .any(|arg| arg == "--capture-check");
         if diagnostics {
             eprintln!("Starting {source:?}");
         }
@@ -181,10 +191,11 @@ impl Studio {
             generation,
         });
         cx.notify();
+        let poll_ms = if source == Source::Pattern60 { 1 } else { 5 };
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(5))
+                    .timer(Duration::from_millis(poll_ms))
                     .await;
                 let Ok(keep) = this.update_in(cx, |studio, window, cx| {
                     studio.poll_live(generation, window, cx)
@@ -283,7 +294,12 @@ impl Studio {
         if live.meter.borrow_mut().tick(session.counts()) {
             cx.notify();
         }
-        if live.rendering {
+        if live.rendering
+            || (!live.dirty
+                && live
+                    .displayed
+                    .is_some_and(|meta| live.meter.borrow().awaiting_paint(meta, Instant::now())))
+        {
             return true;
         }
         if let Some(sample) = session.take() {
@@ -296,11 +312,12 @@ impl Studio {
         let controls = self.controls;
         live.dirty = false;
         live.rendering = true;
+        let backend = self.backend;
         let renderer = live.renderer.take();
         let task = cx.background_spawn(async move {
             let mut renderer = match renderer {
                 Some(renderer) => renderer,
-                None => PreviewRenderer::new()?,
+                None => PreviewRenderer::new(backend)?,
             };
             let mut preview = renderer.render(frame.view(), controls.settings()?)?;
             preview.processing = meta.received.elapsed();
@@ -351,6 +368,28 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publication_waits_for_first_paint_but_has_a_deadline() {
+        let mut meter = Meter::default();
+        let now = Instant::now();
+        let meta = FrameMeta {
+            generation: 1,
+            sequence: 1,
+            received: now,
+        };
+        assert!(meter.awaiting_paint(meta, now));
+        assert!(!meter.awaiting_paint(meta, now + Duration::from_millis(30)));
+        meter.paint(meta, Duration::ZERO);
+        assert!(!meter.awaiting_paint(meta, now));
+        assert!(meter.awaiting_paint(
+            FrameMeta {
+                sequence: 2,
+                ..meta
+            },
+            now
+        ));
+    }
 
     #[test]
     fn repaint_and_out_of_order_frames_do_not_count() {

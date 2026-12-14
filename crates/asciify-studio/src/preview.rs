@@ -1,14 +1,15 @@
 use std::{error::Error, io, sync::Arc, time::Duration};
 
 use asciify_core::{
-    CpuConverter, Frame, FrameError, FrameView, GridSize, Ink, PixelFormat, RenderSettings,
+    Frame, FrameError, FrameView, GridGeometry, GridSize, Ink, PixelFormat, RenderSettings,
 };
-use asciify_renderer::{RasterError, RgbaSurface, rasterize};
+use asciify_renderer::{Backend, FrameRenderer, RasterError};
 use gpui::RenderImage;
 
 pub(crate) type PreviewError = Box<dyn Error + Send + Sync>;
 
 pub(crate) struct Preview {
+    pub(crate) backend: Backend,
     pub(crate) image: Arc<RenderImage>,
     pub(crate) input: (u32, u32),
     pub(crate) grid: GridSize,
@@ -17,15 +18,13 @@ pub(crate) struct Preview {
 }
 
 pub(crate) struct PreviewRenderer {
-    converter: CpuConverter,
-    surface: RgbaSurface,
+    renderer: FrameRenderer,
 }
 
 impl PreviewRenderer {
-    pub(crate) fn new() -> Result<Self, RasterError> {
+    pub(crate) fn new(backend: Backend) -> Result<Self, RasterError> {
         Ok(Self {
-            converter: CpuConverter::default(),
-            surface: RgbaSurface::new(1, 1)?,
+            renderer: FrameRenderer::new(backend)?,
         })
     }
 
@@ -35,13 +34,14 @@ impl PreviewRenderer {
         settings: RenderSettings<'_>,
     ) -> Result<Preview, PreviewError> {
         let started = std::time::Instant::now();
-        let cells = self.converter.convert(input, settings)?;
-        rasterize(cells, &mut self.surface)?;
-        let (width, height) = self.surface.dimensions();
-        let mut bgra = self.surface.pixels().to_vec();
-        // GPUI reads BGRA bytes from the image buffer without a channel conversion.
-        for pixel in bgra.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
+        let geometry = GridGeometry::fit(input, settings);
+        let (width, height) = geometry.raster_dimensions();
+        // Monochrome RGBA and GPUI's BGRA are byte-identical.
+        let requested = self.renderer.backend();
+        let bgra = self.renderer.render(input, settings)?;
+        let backend = self.renderer.backend();
+        if requested != backend {
+            eprintln!("Preview renderer changed from {requested:?} to {backend:?}");
         }
         let bytes = image::RgbaImage::from_raw(width, height, bgra).ok_or_else(|| {
             io::Error::other("preview buffer does not match the raster dimensions")
@@ -49,8 +49,9 @@ impl PreviewRenderer {
         Ok(Preview {
             image: Arc::new(RenderImage::new([image::Frame::new(bytes)])),
             input: (input.width(), input.height()),
-            grid: cells.geometry().size(),
-            ink: cells.ink(),
+            backend,
+            grid: geometry.size(),
+            ink: settings.ink(),
             processing: started.elapsed(),
         })
     }
@@ -102,7 +103,7 @@ mod tests {
 
     #[test]
     fn sample_produces_a_single_render_image_with_measured_geometry() {
-        let mut renderer = PreviewRenderer::new().unwrap();
+        let mut renderer = PreviewRenderer::new(Backend::Cpu).unwrap();
         let frame = orbital_sample(0).unwrap();
         let result = renderer
             .render(frame.view(), RenderSettings::default())

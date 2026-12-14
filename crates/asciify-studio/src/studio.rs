@@ -55,6 +55,7 @@ pub(crate) enum Command {
 }
 
 pub(crate) struct Studio {
+    pub(crate) backend: asciify_renderer::Backend,
     pub(crate) focus: FocusHandle,
     pub(crate) controls: Controls,
     pub(crate) preview: Option<Preview>,
@@ -73,6 +74,7 @@ pub(crate) struct Studio {
 impl Studio {
     pub(crate) fn new(
         probe: Option<Rc<Probe>>,
+        backend: asciify_renderer::Backend,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -93,6 +95,7 @@ impl Studio {
         })
         .detach();
         let mut studio = Self {
+            backend,
             focus,
             controls: Controls::default(),
             preview: None,
@@ -105,7 +108,7 @@ impl Studio {
             pending: None,
             live: None,
             generation: 0,
-            worker: Some(Worker::default()),
+            worker: Some(Worker::new(backend)),
         };
         studio.refresh(window, cx);
         studio

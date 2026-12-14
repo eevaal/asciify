@@ -86,11 +86,19 @@ pub(crate) struct Request {
 
 #[derive(Default)]
 pub(crate) struct Worker {
+    backend: asciify_renderer::Backend,
     source: Option<(Source, Frame)>,
     renderer: Option<PreviewRenderer>,
 }
 
 impl Worker {
+    pub(crate) fn new(backend: asciify_renderer::Backend) -> Self {
+        Self {
+            backend,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn render(&mut self, request: &Request) -> Result<Preview, PreviewError> {
         let started = Instant::now();
         if self
@@ -103,7 +111,7 @@ impl Worker {
         }
         let (_, frame) = self.source.as_ref().ok_or("source was not loaded")?;
         if self.renderer.is_none() {
-            self.renderer = Some(PreviewRenderer::new()?);
+            self.renderer = Some(PreviewRenderer::new(self.backend)?);
         }
         let renderer = self
             .renderer

@@ -347,7 +347,13 @@ impl Studio {
                                         button(
                                             "pattern",
                                             "Test pattern",
-                                            Command::Capture(Source::Pattern),
+                                            Command::Capture(
+                                                if self.backend == asciify_renderer::Backend::Cpu {
+                                                    Source::Pattern
+                                                } else {
+                                                    Source::Pattern60
+                                                },
+                                            ),
                                             false,
                                             cx,
                                         )
@@ -468,7 +474,7 @@ impl Studio {
                     format!("{} × {}", preview.input.0, preview.input.1),
                     format!("{} × {}", preview.grid.columns(), preview.grid.rows()),
                     format!("{:.2} ms", preview.processing.as_secs_f64() * 1_000.0),
-                    "CPU",
+                    preview.backend.label(),
                 )
             },
         );

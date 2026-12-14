@@ -19,6 +19,7 @@ const WARMUP: usize = 10;
 const SAMPLES: usize = 120;
 
 struct Worker {
+    path: Option<Path>,
     geometry: GridGeometry,
     gpu: Option<Handoff>,
     reference: RgbaSurface,
@@ -42,6 +43,7 @@ impl Worker {
         }
         let reference = RgbaSurface::new(1, 1).map_err(|e| e.to_string())?;
         Ok(Self {
+            path,
             geometry,
             gpu,
             reference,
@@ -76,6 +78,10 @@ impl Worker {
         let image = Arc::new(RenderImage::new([image::Frame::new(bytes)]));
         Ok((
             Preview {
+                backend: self
+                    .path
+                    .map(asciify_renderer::Backend::Gpu)
+                    .unwrap_or_default(),
                 image,
                 grid: self.geometry.size(),
                 input: (width, height),

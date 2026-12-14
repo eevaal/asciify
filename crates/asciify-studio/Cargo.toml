@@ -9,7 +9,8 @@ repository.workspace = true
 publish = false
 
 [features]
-gpu-probe = ["asciify-renderer/gpu-probe"]
+gpu-probe = ["gpu"]
+gpu = ["asciify-renderer/gpu"]
 
 [dependencies]
 asciify-capture = { path = "../asciify-capture" }

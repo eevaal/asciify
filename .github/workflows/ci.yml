@@ -66,12 +66,12 @@ jobs:
         if: steps.workspace.outputs.present == 'true'
         run: cargo test --locked --workspace
 
-      - name: Check the GPU probe without requiring a native adapter
+      - name: Check the GPU renderer and probe without requiring a native adapter
         if: steps.workspace.outputs.present == 'true'
         run: |
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p asciify-renderer --features gpu-probe
+          cargo test --locked -p asciify-renderer --features gpu
 
       - name: Test Linux source selection and frame packing
         if: steps.workspace.outputs.present == 'true' && runner.os == 'Linux'

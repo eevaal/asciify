@@ -1,11 +1,7 @@
 //! ASCIIFY Studio native application.
 
 #![cfg_attr(
-    all(
-        target_os = "windows",
-        not(debug_assertions),
-        not(feature = "gpu-probe")
-    ),
+    all(target_os = "windows", not(debug_assertions), not(feature = "gpu")),
     windows_subsystem = "windows"
 )]
 
@@ -24,7 +20,27 @@ use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use studio::{Studio, bind_keys};
 
 fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
+    let mut args = std::env::args_os().skip(1).peekable();
+    let backend = match args.peek().and_then(|arg| arg.to_str()) {
+        Some("--gpu-cells" | "--gpu-bitmap") => {
+            #[cfg(feature = "gpu")]
+            {
+                use asciify_renderer::handoff::Path;
+                let path = if args.next().is_some_and(|arg| arg == "--gpu-cells") {
+                    Path::Cells
+                } else {
+                    Path::Bitmap
+                };
+                asciify_renderer::Backend::Gpu(path)
+            }
+            #[cfg(not(feature = "gpu"))]
+            {
+                eprintln!("Rebuild Studio with --features gpu to request acceleration.");
+                return ExitCode::FAILURE;
+            }
+        }
+        _ => asciify_renderer::Backend::Cpu,
+    };
     let mode = args.next();
     let benchmark = match mode.as_deref().and_then(|arg| arg.to_str()) {
         #[cfg(feature = "gpu-probe")]
@@ -34,6 +50,8 @@ fn main() -> ExitCode {
             eprintln!("Rebuild Studio with --features gpu-probe to run --gpu-handoff.");
             return ExitCode::FAILURE;
         }
+        Some("--bench-60") => Some(smoke::Run::Benchmark60),
+        Some("--soak-60") => Some(smoke::Run::Soak60),
         Some("--live-bench") => Some(smoke::Run::Benchmark),
         Some("--live-soak") => Some(smoke::Run::Soak),
         Some("--smoke-test") => Some(smoke::Run::Quick),
@@ -74,20 +92,30 @@ fn main() -> ExitCode {
         })
         .detach();
         let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-        let options = WindowOptions {
+        let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(680.), px(480.))),
             app_id: Some("asciify-studio".into()),
             ..Default::default()
         };
+        // Visible previews can be inactive during capture. Keep platform
+        // low-power and thermal limits intact.
+        if backend != asciify_renderer::Backend::Cpu
+            || matches!(
+                benchmark,
+                Some(smoke::Run::Benchmark60 | smoke::Run::Soak60)
+            )
+        {
+            options.inactive_frame_interval = None;
+        }
         let window_probe = probe.clone();
         let opened = cx.open_window(options, move |window, cx| {
             window.set_window_title(match benchmark {
-                Some(smoke::Run::Soak) => "ASCIIFY · 10-minute automated test",
+                Some(smoke::Run::Soak | smoke::Run::Soak60) => "ASCIIFY · 10-minute automated test",
                 Some(_) => "ASCIIFY · Automated test",
                 None => "ASCIIFY Studio",
             });
-            cx.new(|cx| Studio::new(window_probe, window, cx))
+            cx.new(|cx| Studio::new(window_probe, backend, window, cx))
         });
         cx.spawn(async move |cx| match opened.await {
             Ok(window) => {

@@ -19,6 +19,8 @@ pub(crate) enum Run {
     Handoff,
     Quick,
     Benchmark,
+    Benchmark60,
+    Soak60,
     Soak,
 }
 
@@ -235,14 +237,19 @@ async fn live_smoke(
     cx: &mut AsyncApp,
     benchmark: Run,
 ) -> Result<(), String> {
-    use asciify_capture::Source::Pattern;
+    let fast = matches!(benchmark, Run::Benchmark60 | Run::Soak60);
+    let pattern = if fast {
+        asciify_capture::Source::Pattern60
+    } else {
+        asciify_capture::Source::Pattern
+    };
     let command = |cx: &mut AsyncApp, command| {
         handle
             .update(cx, |studio, window, cx| studio.run(command, window, cx))
             .map_err(|e| e.to_string())
     };
     command(cx, Command::Reset)?;
-    command(cx, Command::Capture(Pattern))?;
+    command(cx, Command::Capture(pattern))?;
     for pass in 0..2 {
         wait_until(cx, "distinct live submissions", |cx| {
             handle
@@ -259,17 +266,21 @@ async fn live_smoke(
         })
         .await?;
         if pass == 0 {
-            command(cx, Command::Capture(Pattern))?;
+            command(cx, Command::Capture(pattern))?;
         }
     }
     let started = Instant::now();
     if benchmark != Run::Quick {
+        let backend = handle
+            .update(cx, |s, _, _| s.backend)
+            .map_err(|e| e.to_string())?;
+        println!("Requested backend {backend:?}, source {pattern:?}");
         cx.background_executor()
             .timer(Duration::from_secs(10))
             .await;
-        measure(handle, cx).await?;
-        if benchmark == Run::Soak {
-            soak(handle, cx, started).await?;
+        measure(handle, cx, fast).await?;
+        if matches!(benchmark, Run::Soak | Run::Soak60) {
+            soak(handle, cx, started, pattern).await?;
         }
     }
     command(cx, Command::Columns(-8))?;
@@ -300,7 +311,7 @@ async fn live_smoke(
         "Live smoke passed: switch, settings, clear {clear:?}, stopped {:?}",
         start.elapsed()
     );
-    command(cx, Command::Capture(Pattern))?;
+    command(cx, Command::Capture(pattern))?;
     command(cx, Command::Sample)?;
     wait_until(cx, "return to static source", |cx| {
         handle
@@ -312,7 +323,11 @@ async fn live_smoke(
     .await
 }
 
-async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), String> {
+async fn measure(
+    handle: WindowHandle<Studio>,
+    cx: &mut AsyncApp,
+    fast: bool,
+) -> Result<(), String> {
     let generation = handle
         .update(cx, |s, _, _| s.generation)
         .map_err(|e| e.to_string())?;
@@ -321,6 +336,7 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
             .update(cx, |studio, window, _| {
                 let live = studio.live.as_ref()?;
                 if studio.generation != generation
+                    || studio.preview.as_ref()?.backend != studio.backend
                     || live.stopping
                     || studio.controls != crate::worker::Controls::default()
                 {
@@ -329,7 +345,9 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
                 let counts = live.session.as_ref()?.counts();
                 let mut meter = live.meter.borrow_mut();
                 let timings = if reset {
-                    meter.timings.replace(Vec::with_capacity(2048))
+                    meter
+                        .timings
+                        .replace(Vec::with_capacity(crate::live::TIMING_CAPACITY))
                 } else {
                     None
                 };
@@ -343,9 +361,10 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
                 ))
             })
             .map_err(|e| e.to_string())?
-            .ok_or("live benchmark interrupted".to_owned())
+            .ok_or("live benchmark interrupted or backend changed".to_owned())
     };
     let mut before = snapshot(cx, true)?;
+    let mut passed = true;
     for sample in 1..=3 {
         let start = Instant::now();
         let mut prev = before.3;
@@ -363,8 +382,10 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
             if second == 60 {
                 let elapsed = start.elapsed().as_secs_f64();
                 let timings = after.4.as_ref().ok_or("measurement session changed")?;
-                if timings.is_empty() {
-                    return Err("no live paints".into());
+                let submitted = after.3 - before.3;
+                let received = after.0 - before.0;
+                if timings.is_empty() || timings.len() as u64 != submitted || received == 0 {
+                    return Err("missing live timings".into());
                 }
                 println!(
                     "sample {sample} received={} dropped={} rendered={} submitted={} fps={:.2} per_second={windows:?} hidden_at={hidden:?}",
@@ -377,22 +398,42 @@ async fn measure(handle: WindowHandle<Studio>, cx: &mut AsyncApp) -> Result<(), 
                 for (i, label) in ["processing", "submission", "interval"].iter().enumerate() {
                     let mut sorted = timings.iter().map(|row| row[i]).collect::<Vec<_>>();
                     sorted.sort_unstable();
-                    let ms = [50, 95, 99].map(|p| {
-                        sorted[(sorted.len() * p).div_ceil(100) - 1].as_secs_f64() * 1000.
-                    });
+                    let percentiles =
+                        [50, 95, 99].map(|p| sorted[(sorted.len() * p).div_ceil(100) - 1]);
+                    let ms = percentiles.map(|time| time.as_secs_f64() * 1000.);
                     println!("{label} p50/p95/p99 ms {ms:.2?}");
+                    if fast && i == 2 {
+                        let missed = received.saturating_sub(submitted).max(after.1 - before.1);
+                        let qualifies = hidden.is_empty()
+                            && qualifies_60(
+                                submitted as f64 / elapsed,
+                                percentiles[1],
+                                missed,
+                                received,
+                            );
+                        println!("missed={missed} sample_passed={qualifies}");
+                        passed &= qualifies;
+                    }
                 }
                 before = after;
             }
         }
     }
+    if fast {
+        println!("60 FPS reference thresholds passed={passed}");
+    }
     Ok(())
+}
+
+fn qualifies_60(fps: f64, interval: Duration, missed: u64, received: u64) -> bool {
+    fps >= 59.0 && interval.as_secs_f64() <= 1.25 / 60.0 && missed * 50 < received
 }
 
 async fn soak(
     handle: WindowHandle<Studio>,
     cx: &mut AsyncApp,
     start: Instant,
+    pattern: asciify_capture::Source,
 ) -> Result<(), String> {
     // Keep the first three samples comparable, then stress lifecycle transitions.
     for step in 4..=10 {
@@ -407,6 +448,13 @@ async fn soak(
                     "minute={step} {counts:?} submitted={submitted} visible={}",
                     window.is_visible()
                 );
+                if studio
+                    .preview
+                    .as_ref()
+                    .is_none_or(|p| p.backend != studio.backend)
+                {
+                    return Err("backend changed during soak");
+                }
                 if counts.received < 2 {
                     return Err("source failed to restart");
                 }
@@ -427,11 +475,7 @@ async fn soak(
         .await?;
         handle
             .update(cx, |s, window, cx| {
-                s.run(
-                    Command::Capture(asciify_capture::Source::Pattern),
-                    window,
-                    cx,
-                );
+                s.run(Command::Capture(pattern), window, cx);
             })
             .map_err(|e| e.to_string())?;
         wait_until(cx, "soak restart", |cx| {
@@ -448,4 +492,23 @@ async fn soak(
     }
     println!("Ten-minute soak passed in {:?}", start.elapsed());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thresholds_include_pacing_and_end_to_end_drops() {
+        let interval = Duration::from_micros(20_833);
+        assert!(qualifies_60(59.0, interval, 71, 3600));
+        assert!(!qualifies_60(58.99, interval, 0, 3600));
+        assert!(!qualifies_60(
+            60.0,
+            interval + Duration::from_micros(1),
+            0,
+            3600
+        ));
+        assert!(!qualifies_60(60.0, interval, 72, 3600));
+    }
 }

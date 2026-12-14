@@ -20,6 +20,8 @@ pub enum Source {
     Camera,
     /// Paced, moving 1080p reference pattern. No device permissions.
     Pattern,
+    /// The same deterministic pattern paced at 60 FPS for qualification.
+    Pattern60,
 }
 
 /// Producer failures. No device identifiers, titles or paths cross this boundary.
@@ -181,8 +183,8 @@ impl Producer {
         Ok(())
     }
 
-    fn pattern(&self) -> Result<()> {
-        const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
+    fn pattern(&self, fps: u64) -> Result<()> {
+        let period = Duration::from_nanos(1_000_000_000 / fps);
         let mut next = Instant::now();
         let mut phase = 17_u8;
         while !self.stopped() {
@@ -201,7 +203,7 @@ impl Producer {
                 self.publish(bytes, 1920, 1080, Instant::now())?;
             }
             phase = phase.wrapping_add(3);
-            next += PERIOD;
+            next += period;
             if next < Instant::now() {
                 next = Instant::now();
             }
@@ -225,7 +227,8 @@ impl CaptureSession {
         let worker = thread::Builder::new()
             .name("capture".into())
             .spawn(move || match source {
-                Source::Pattern => producer.pattern(),
+                Source::Pattern => producer.pattern(30),
+                Source::Pattern60 => producer.pattern(60),
                 _ => native::run(source, producer),
             })
             .map_err(|_| CaptureError::Worker)?;
