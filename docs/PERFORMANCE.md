@@ -87,3 +87,38 @@ In the 6f6150e repeat on the same machine, GPUI reported a visible window at all
 **Qualification is blocked on frame pacing.** The visible repeat averaged 29.94 FPS (5390 submissions in 180 seconds) and 7 of 5398 inputs were dropped (0.13%). Throughput and input drops meet the targets, but the second and third p95 intervals exceeded the 41.67 ms limit. These synthetic runs do not establish camera or display throughput.
 
 The 600.50-second synthetic soak completed seven resize, settings, switch and restart cycles with no pool saturation. Studio RSS sampled every five seconds from 00:15 through 10:02 ranged from 44,272 to 67,584 KiB. It was 59,504 KiB at 00:15 and 46,768 KiB at the final sample. These observations cover the Studio process, excluding native device helpers and separate driver allocations. The last minute ended with GPUI reporting the window invisible, 1663 received, 72 pending replacements and only 22 submissions. Visibility was sampled once at that minute boundary. The test still observed a fresh generation on restart, then preview clear in 0.107 ms and synthetic stop within 229.96 ms. The lifecycle assertions passed independently of the pacing criteria.
+
+## Phase 4 GPU handoff probe
+
+Run on a visible desktop with a native adapter. The second command exercises the hardware test normally skipped in CI.
+
+```sh
+cargo run --locked --release -p asciify-studio --features gpu-probe -- --gpu-handoff
+cargo test --locked --release -p asciify-renderer --features gpu-probe --lib -- --include-ignored --nocapture
+```
+
+On 2026-12-14 the [Studio probe](../crates/asciify-studio/src/gpu_probe.rs) at `1ada7e9` ran on Apple M3 arm64, macOS 27.3 build 26C5047e, WindowServer, system Metal, Rust 1.100.1, wgpu 31.0.1 and GPUI 0.3.0. wgpu supplied no separate driver version. This is the only adapter tested. DX12 and Vulkan remain unverified.
+
+### From validated cells to GPUI
+
+Each path displays the same moving bands of 160 × 45 ASCII cells at 1280 × 720 pixels. The probe checks both GPU outputs byte for byte against the CPU during ten warmup frames per path. It then measures 120 frames per path, waiting for the first successful paint of each image ID before issuing another. The separate hardware test matched the CPU for all 95 printable ASCII characters in both ink modes with padded rows and repeated staging reuse.
+
+Times below are p50 / p95 / p99 in milliseconds from one release run. Worker time starts after grid validation and ends with a new RenderImage. It includes any queue writes, GPU work, mapping and packing. Paint time covers the host call to GPUI's `paint_image` for a fresh image. Total time starts with the same grid and ends when that call returns successfully, including UI scheduling. These measurements exclude input conversion, capture and startup. They cannot establish GPU upload completion, display presentation or sustained FPS.
+
+| Path | Worker | Paint call | Total | Staging bytes |
+| --- | ---: | ---: | ---: | ---: |
+| CPU raster | 0.561 / 1.343 / 1.448 | 1.202 / 2.016 / 2.158 | 16.381 / 16.882 / 17.236 | 0 |
+| Cell readback and CPU raster | 2.092 / 3.236 / 3.319 | 1.791 / 2.434 / 2.544 | 16.357 / 16.911 / 17.202 | 7,200 |
+| WGSL raster and bitmap readback | 2.342 / 3.400 / 3.496 | 1.805 / 2.281 / 2.491 | 16.369 / 17.261 / 17.384 | 3,686,400 |
+
+### Per-frame copies and decision
+
+All paths make one full 3,686,400-byte host copy into owned image storage and submit one fresh bitmap to the [GPUI atlas](RESEARCH.md#gpui-presentation). The CPU paths copy the raster surface. The GPU bitmap path copies the mapped rows directly into packed image storage. Counts below cover additional explicit operations in the [handoff code](../crates/asciify-renderer/src/handoff.rs). They exclude internal driver and GPUI copies.
+
+| Path | Host grid copies | Queue writes | GPU copies to one reusable staging slot |
+| --- | ---: | --- | --- |
+| CPU raster | 0 | 0 | 0 |
+| Cell readback | 1 | 1 grid of 7,200 bytes | 1 buffer copy of 7,200 bytes |
+| Bitmap readback | 1 | 1 grid of 7,200 bytes and 1 four-byte ink value | 1 texture copy of 3,686,400 bytes |
+
+The GPU paths upload a CPU-generated grid to isolate handoff costs. Neither improved worker time. Compact readback needs 512 times less staging memory, making it the first candidate to retest with GPU-generated cells. The bitmap path also holds an offscreen texture and a persistent glyph atlas outside staging. The similar total times give no reason yet to add platform-specific native sharing. Keep CPU rendering as the default. Neither GPU path qualifies for live preview until the full paced protocol, driver checks and recovery tests pass.

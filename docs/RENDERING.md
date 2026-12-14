@@ -21,7 +21,13 @@ The reader accepts PNG and JPEG by signature, with a 32 MiB encoded limit, an 8,
 - Edge detection computes Sobel magnitude on sampled luminance with defined border handling. Blend or threshold this signal explicitly and keep uniform-field and step-edge fixtures.
 - Braille uses a 2-by-4 sample grid per cell. Dot order per column is 1, 2, 3, 7 on the left and 4, 5, 6, 8 on the right. Form the mask with bit `dot - 1` and emit `U+2800 + mask`. Test all eight single dots, empty/full masks, and partial cells. Choose an available glyph or synthesize the dot mask as part of the coverage atlas.
 
-## GPU pipeline
+## GPU handoff experiment
+
+The optional `gpu-probe` feature adds [wgpu readback](../crates/asciify-renderer/src/handoff.rs) and a [Studio benchmark](../crates/asciify-studio/src/gpu_probe.rs). It starts with validated ASCII cells. One path maps the packed cell bytes for CPU rasterization. The other uses a [WGSL compute pass](../crates/asciify-renderer/src/handoff.wgsl) with one 8 × 16 workgroup per glyph. It reads row masks derived from the CPU atlas and writes a single RGBA8 texture. Monochrome output has identical RGBA and BGRA byte order.
+
+Each worker owns one staging buffer. It requests [asynchronous mapping](https://docs.rs/wgpu/31.0.1/wgpu/struct.BufferSlice.html#method.map_async), waits with a bounded [device poll](https://docs.rs/wgpu/31.0.1/wgpu/struct.Device.html#method.poll), strips [row padding](https://docs.rs/wgpu/31.0.1/wgpu/constant.COPY_BYTES_PER_ROW_ALIGNMENT.html) and releases the view before unmapping. The probe reports failure if a GPU path fails so a CPU retry cannot skew the [measurements](PERFORMANCE.md#phase-4-gpu-handoff-probe).
+
+## Planned GPU pipeline
 
 Upload supported CPU input once per frame. Introduce native capture-texture import only after measuring it on the target backend. Convert and downsample in WGSL, retain tiles or intermediate textures on the device, and write glyph IDs plus color into a storage buffer. Compare integer quantization and floating-point tolerance against CPU fixtures, including samples near bin edges. A glyph atlas with padding and nearest or suitable filtered sampling supports one instanced draw into an offscreen target. Keep atlas updates tied to font and scale changes.
 

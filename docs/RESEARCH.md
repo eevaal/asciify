@@ -17,6 +17,10 @@ Reviewed 2026-12-11. Versions are a snapshot of stable crates.io releases and ar
 
 The local Windows toolchain was Rust 1.99.1 on `x86_64-pc-windows-msvc` with Rustfmt and Clippy installed. Treat the declared minimum versions as inputs to a Phase 1 compiler pin and verify the actual dependency resolution on the CI matrix.
 
+## GPU probe dependencies
+
+The renderer enables wgpu 31.0.1 only with `gpu-probe`. Its explicit features provide the standard library, WGSL and native Metal, DX12 and Vulkan backends. Backend selection alone does not establish support. [pollster 0.4.0](https://docs.rs/pollster/0.4.0/pollster/fn.block_on.html) drives adapter and device initialization on the worker without a separate async runtime. Both versions were already in the lockfile. The core engine has no dependency on either package.
+
 ## GPUI presentation
 
 Inspected GPUI 0.3.0 from the published Cargo package. Its source revision is [531fd5d](https://github.com/zed-industries/gpui/tree/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9). The upstream desktop platform crates use Metal on macOS, DirectX 11 on Windows, and wgpu on Linux. That backend split affects texture ownership and resource sharing. [Upstream README](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/README.md).

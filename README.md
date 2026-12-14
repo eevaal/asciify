@@ -20,6 +20,14 @@ Select **Test pattern** to try live rendering without permissions. For real inpu
 
 **Stop** clears the preview and stays available in full screen. Wait for **Stopping** to disappear before disconnecting a device. Selecting a different live source queues its picker until the previous session exits. Opening a file or choosing **Use sample** ends live capture. If access is denied, check OS privacy settings before retrying. The status strip counts distinct submissions, capture rate, frame interval and input drops. See the [live benchmark](docs/PERFORMANCE.md#phase-3-live-preview).
 
+## GPU handoff experiment
+
+Keep the Studio window visible while the [handoff probe](docs/PERFORMANCE.md#phase-4-gpu-handoff-probe) compares three ways to display the same synthetic ASCII grid. It prints timings to the terminal and exits. Regular Studio previews still use the CPU engine.
+
+```sh
+cargo run --locked --release -p asciify-studio --features gpu-probe -- --gpu-handoff
+```
+
 ## Core engine
 
 `asciify-core` reads a bounded static image or accepts a borrowed RGBA8 or BGRA8 view, then produces a monochrome ASCII cell grid. `asciify-renderer` composites the grid into one reusable RGBA8 image with the built-in bitmap atlas. In a Rust crate that depends on both workspace packages:

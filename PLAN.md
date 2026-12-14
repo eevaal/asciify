@@ -1,6 +1,6 @@
 # Implementation plan
 
-The project owner approved Phase 3.
+The project owner approved Phase 4. Phase 3 capture qualification remains open.
 
 ## Phase 0 — Research & Architecture
 
@@ -42,9 +42,18 @@ The [Real-Time Capture milestone](https://github.com/eevaal/asciify/milestone/4)
 - [x] Complete the [ten-minute lifecycle soak](docs/PERFORMANCE.md#visible-window-repeat-and-lifecycle-soak) with seven synthetic source restarts and sampled memory.
 - [ ] Qualify frame pacing at 30 FPS and characterize visibility-related submission gaps.
 
+## Phase 4 — GPU Acceleration
+
+The [GPU Acceleration milestone](https://github.com/eevaal/asciify/milestone/5) tracks [GPUI handoff measurements](https://github.com/eevaal/asciify/issues/10) and [optional WGSL rendering with CPU recovery](https://github.com/eevaal/asciify/issues/11).
+
+- [x] Compare CPU rasterization, compact cell readback and WGSL bitmap readback from a fixed grid in a [native Studio window on Metal](docs/PERFORMANCE.md#phase-4-gpu-handoff-probe).
+- [x] Check both readback paths against the CPU raster for printable ASCII, both ink settings and padded rows on Apple M3.
+- [ ] Convert source frames to cells in WGSL and verify quantization against deterministic CPU fixtures.
+- [ ] Compare the complete paths from paced input through GPUI on target drivers. Record copies, memory, timing and any case for native sharing.
+- [ ] Exercise capability checks, device loss and CPU recovery. Enable acceleration only where the 60 FPS protocol passes.
+
 ## Later milestones
 
-- [ ] Phase 4 — Prototype GPU handoff, implement WGSL and glyph compositing, test CPU fallback, and qualify performance.
 - [ ] Phase 5 — Implement advanced rendering features and versioned presets with fixtures.
 - [ ] Phase 6 — Deliver still export, video playback, and recording with verified local files, cleanup, and licensing.
 - [ ] Phase 7 — Package verified targets and publish the stable SemVer release on GitHub.
