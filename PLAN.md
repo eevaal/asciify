@@ -48,9 +48,10 @@ The [GPU Acceleration milestone](https://github.com/eevaal/asciify/milestone/5) 
 
 - [x] Compare CPU rasterization, compact cell readback and WGSL bitmap readback from a fixed grid in a [native Studio window on Metal](docs/PERFORMANCE.md#phase-4-gpu-handoff-probe).
 - [x] Check both readback paths against the CPU raster for printable ASCII, both ink settings and padded rows on Apple M3.
-- [ ] Convert source frames to cells in WGSL and verify quantization against deterministic CPU fixtures.
-- [ ] Compare the complete paths from paced input through GPUI on target drivers. Record copies, memory, timing and any case for native sharing.
-- [ ] Exercise capability checks, device loss and CPU recovery. Enable acceleration only where the 60 FPS protocol passes.
+- [x] Convert source frames to cells in [WGSL](crates/asciify-renderer/src/handoff/convert.wgsl) and verify [CPU parity and quantization tolerances](docs/RENDERING.md#gpu-frame-conversion) on Metal.
+- [x] Check device capabilities and exercise same-frame CPU recovery after deliberate device destruction on both paths. Verify [720p through 4K fixtures](docs/PERFORMANCE.md#hardware-parity-and-recovery).
+- [x] Measure the [paced 1080p reference](docs/PERFORMANCE.md#phase-4-paced-frame-conversion) through GPUI on Apple M3. Both GPU modes passed three visible 60-second samples. Complete the ten-minute lifecycle run with cell readback.
+- [ ] Qualify DX12 and Vulkan independently, verify native sources and recovery on target desktops and review per-driver enablement. Keep GPU rendering opt-in and CPU as the default.
 
 ## Later milestones
 

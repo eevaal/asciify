@@ -122,3 +122,64 @@ All paths make one full 3,686,400-byte host copy into owned image storage and su
 | Bitmap readback | 1 | 1 grid of 7,200 bytes and 1 four-byte ink value | 1 texture copy of 3,686,400 bytes |
 
 The GPU paths upload a CPU-generated grid to isolate handoff costs. Neither improved worker time. Compact readback needs 512 times less staging memory, making it the first candidate to retest with GPU-generated cells. The bitmap path also holds an offscreen texture and a persistent glyph atlas outside staging. The similar total times give no reason yet to add platform-specific native sharing. Keep CPU rendering as the default. Neither GPU path qualifies for live preview until the full paced protocol, driver checks and recovery tests pass.
+
+## Phase 4 paced frame conversion
+
+Use a visible desktop and keep the window uncovered throughout. Run each mode separately. The soak includes the measured three minutes and continues through ten minutes of elapsed live time.
+
+```sh
+cargo build --locked --release -p asciify-studio --features gpu
+target/release/asciify-studio --gpu-cells --soak-60
+target/release/asciify-studio --gpu-cells --bench-60
+target/release/asciify-studio --gpu-bitmap --bench-60
+target/release/asciify-studio --bench-60
+cargo test --locked -p asciify-renderer --features gpu --lib -- --include-ignored
+```
+
+The reference in `300cbb9` uses the [moving BGRA pattern](../crates/asciify-capture/src/lib.rs) at 1920 × 1080 and 60 FPS. Its phase starts at 17 and advances by three per frame. The [Studio worker](../crates/asciify-studio/src/preview.rs) fits 160 × 45 cells using the default ramp, light ink, neutral tone and the 8 × 16 bitmap atlas. Each 1280 × 720 result goes through Studio's normal window and controls. Sampling starts after ten seconds of warmup. Each minute records all distinct submissions, with capacity for 4,096 timings. Processing starts at capture publication and includes the wait for the worker. Submission ends after GPUI accepts the image. Intervals are between distinct submissions. Actual display scanout is unknown.
+
+The [benchmark](../crates/asciify-studio/src/smoke.rs) checks each minute for at least 59 submitted FPS, p95 interval at most 20.833… ms and less than 2% missed frames. The missed count is the larger of adapter drops and the gap between received and submitted counts. A frame can cross a sample boundary. Repaints never count. The benchmark reports a failed sample if GPUI marks the window hidden at any one-second boundary and aborts measurement on an engine change. Window visibility between checks is unknown. A completed benchmark can report failed thresholds.
+
+### Resource budget
+
+Both GPU paths upload one 8,294,400-byte input and 424 bytes of conversion settings per reference frame. A 1,024-byte lookup table stays on the device. The conversion pass writes 7,200 packed glyph bytes. Cell mode makes one 7,200-byte staging copy for CPU rasterization. Bitmap mode binds the same glyph buffer in a second pass, writes a four-byte ink value, reads the persistent atlas and copies a 3,686,400-byte texture into its staging slot. Each path owns one readback slot and copies a single packed bitmap into the GPUI image. Driver allocations, atlas uploads and compositor memory are separate from these explicit counts.
+
+### Desktop measurements
+
+Measured on 2026-12-14 with an Apple M3, macOS 27.3 build 26C5047e, WindowServer, system Metal, Rust 1.100.1, GPUI 0.3.0 and wgpu 31.0.1. These are synthetic source results on one machine. They cannot qualify native camera or desktop sources, DX12 or Vulkan.
+
+#### Pacing diagnostics and lifecycle
+
+Before the presentation changes, the CPU control received 3,600 frames in the first minute and submitted 1,800. Disabling the [inactive-window cap](RESEARCH.md#gpui-presentation) still left a race between replacing a preview and its first paint. The initial cell path submitted 54.67, 52.12 and 57.78 FPS in the three samples. Studio now waits for first paint, with a deadline 30 ms after frame receipt, before admitting more work. Settings changes and cancellation bypass this wait. The synthetic 60 FPS source uses a 1 ms polling interval. The regular 30 FPS source and native adapters retain 5 ms polling.
+
+The ten-minute cell run at `300cbb9` recorded 59.35, 59.33 and 60.00 FPS, with p95 intervals of 16.83, 16.90 and 17.10 ms. The window was hidden at second 59 in sample one and second 2 in sample two. The visibility check rejected both samples. The third sample submitted all 3,600 frames. Keep this interrupted run separate from the repeat.
+
+The lifecycle portion finished in 600.05 seconds including warmup and sampling. All seven resize, setting, static-source switch and restart cycles succeeded with no pool saturation recorded. Studio RSS sampled approximately every five seconds ranged from 71,648 to 149,360 KiB after warmup, with an overall sampled peak of 151,360 KiB. RSS excludes some GPU and compositor allocations. The last stop cleared the preview in 7.6 µs and finished synthetic teardown in 26.0 ms.
+
+#### Hardware parity and recovery
+
+On Metal, the [frame fixtures](../crates/asciify-renderer/src/frame.rs) returned identical CPU and GPU bytes for the initial wave at 720p with 80 and 240 columns, 1080p with 160, and 4K with 160 and 240. These are correctness checks at five sizes. Only 1080p at 160 columns was paced. [Threshold fixtures](../crates/asciify-renderer/src/handoff.rs) passed the [quantization checks](RENDERING.md#gpu-frame-conversion). Both GPU paths recovered after deliberate destruction of the wgpu device between frames. The same frame and the next frame matched the CPU reference with the renderer reporting fallback. Physical GPU removal and a system graphics reset were not exercised.
+
+#### Three visible samples per mode
+
+All nine samples passed. At each one-second check GPUI reported a visible window. The three runs used the same release binary, in table order. Timings are p50 / p95 / p99 in ms. The range is distinct submissions in a one-second window. Adapter drops count replaced or saturated frames. The threshold also checks received versus submitted.
+
+| Mode and sample | Received | Adapter drops | Rendered | Submitted | Range | FPS | Processing | Submission latency | Interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cells 1 | 3601 | 3 | 3597 | 3596 | 58–60 | 59.93 | 6.03 / 8.35 / 9.93 | 14.25 / 17.10 / 17.70 | 16.67 / 17.37 / 17.77 |
+| Cells 2 | 3600 | 0 | 3600 | 3600 | 60 | 60.00 | 6.87 / 8.91 / 9.76 | 14.47 / 17.00 / 17.31 | 16.67 / 17.30 / 17.78 |
+| Cells 3 | 3600 | 0 | 3601 | 3600 | 60 | 60.00 | 6.79 / 8.93 / 9.74 | 14.24 / 16.82 / 17.07 | 16.67 / 17.31 / 17.70 |
+| Bitmap 1 | 3599 | 11 | 3588 | 3586 | 58–60 | 59.77 | 14.04 / 18.09 / 19.59 | 25.36 / 28.01 / 28.85 | 16.67 / 16.91 / 21.98 |
+| Bitmap 2 | 3599 | 3 | 3596 | 3595 | 57–60 | 59.92 | 12.97 / 16.38 / 17.05 | 22.44 / 25.31 / 25.66 | 16.67 / 16.85 / 17.06 |
+| Bitmap 3 | 3600 | 0 | 3600 | 3598 | 59–60 | 59.97 | 10.07 / 13.34 / 13.90 | 20.13 / 22.32 / 22.60 | 16.67 / 16.86 / 17.06 |
+| CPU 1 | 3600 | 0 | 3601 | 3599 | 59–60 | 59.98 | 9.53 / 12.03 / 12.51 | 21.94 / 24.37 / 24.60 | 16.67 / 16.77 / 16.84 |
+| CPU 2 | 3600 | 0 | 3600 | 3600 | 60 | 60.00 | 9.38 / 11.78 / 12.23 | 21.91 / 24.14 / 24.37 | 16.67 / 16.77 / 16.87 |
+| CPU 3 | 3600 | 0 | 3600 | 3600 | 60 | 60.00 | 9.17 / 11.77 / 12.28 | 21.47 / 23.97 / 24.16 | 16.67 / 16.76 / 16.83 |
+
+| Mode | Mean submitted FPS | Missed / received | Sampled RSS after warmup (KiB) | Sampled peak (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Cells | 59.98 | 5 / 10,801 | 80,800–145,888 | 146,128 |
+| Bitmap | 59.88 | 19 / 10,798 | 78,688–150,624 | 150,624 |
+| CPU | 59.99 | 1 / 10,800 | 66,480–122,912 | 126,176 |
+
+Both GPU modes meet the 60 FPS reference thresholds on this configuration. The CPU also meets them. Cell readback had the lowest median receipt-to-submission latency in these samples and used 1/512 of the bitmap staging memory. Timing includes scheduling and the phase of the display callback relative to the source. These separate runs cannot establish a general GPU speedup. They provide no case for native resource sharing yet. Keep CPU as the default and prefer compact cells when testing acceleration on this machine. GPU timestamp queries and physical display latency were not measured.

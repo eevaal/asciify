@@ -12,7 +12,7 @@ Install the prerequisites for your [platform](docs/PLATFORM_SUPPORT.md#studio-bu
 cargo run --locked --release -p asciify-studio
 ```
 
-Choose **Open image…** or press Ctrl+O on Windows and Linux or Command+O on macOS. To restore the built-in source, choose **Use sample**. **Fullscreen** or F11 expands the preview. Escape returns to the workspace. The status strip shows the CPU engine, input and grid sizes, and the time it took to produce the displayed image. Continuous FPS and frame interval are unavailable for static sources.
+Choose **Open image…** or press Ctrl+O on Windows and Linux or Command+O on macOS. To restore the built-in source, choose **Use sample**. **Fullscreen** or F11 expands the preview. Escape returns to the workspace. The status strip shows the active engine, input and grid sizes, and the time it took to produce the displayed image. Continuous FPS and frame interval are unavailable for static sources.
 
 ## Live preview
 
@@ -20,9 +20,20 @@ Select **Test pattern** to try live rendering without permissions. For real inpu
 
 **Stop** clears the preview and stays available in full screen. Wait for **Stopping** to disappear before disconnecting a device. Selecting a different live source queues its picker until the previous session exits. Opening a file or choosing **Use sample** ends live capture. If access is denied, check OS privacy settings before retrying. The status strip counts distinct submissions, capture rate, frame interval and input drops. See the [live benchmark](docs/PERFORMANCE.md#phase-3-live-preview).
 
+## Optional GPU rendering
+
+Studio uses the CPU by default. To try [WGSL conversion](docs/RENDERING.md#gpu-frame-conversion) for local images and live sources, choose one command. The first reads back ASCII cells for CPU rasterization. The second also composites glyphs on the GPU.
+
+```sh
+cargo run --locked --release -p asciify-studio --features gpu -- --gpu-cells
+cargo run --locked --release -p asciify-studio --features gpu -- --gpu-bitmap
+```
+
+With either option, **Test pattern** requests 60 FPS. Camera and screen capture keep their own source rates. **Engine** identifies the displayed result. If the GPU fails, Studio retries that frame on the CPU and shows **CPU · fallback**. Restarting a live source creates a new renderer and tries the requested mode again. See the [60 FPS measurements and limits](docs/PERFORMANCE.md#phase-4-paced-frame-conversion) before choosing a backend.
+
 ## GPU handoff experiment
 
-Keep the Studio window visible while the [handoff probe](docs/PERFORMANCE.md#phase-4-gpu-handoff-probe) compares three ways to display the same synthetic ASCII grid. It prints timings to the terminal and exits. Regular Studio previews still use the CPU engine.
+Keep the Studio window visible while the [handoff probe](docs/PERFORMANCE.md#phase-4-gpu-handoff-probe) compares three ways to display the same synthetic ASCII grid. It prints timings to the terminal and exits. The probe bypasses source frame conversion.
 
 ```sh
 cargo run --locked --release -p asciify-studio --features gpu-probe -- --gpu-handoff

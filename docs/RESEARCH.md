@@ -17,9 +17,11 @@ Reviewed 2026-12-11. Versions are a snapshot of stable crates.io releases and ar
 
 The local Windows toolchain was Rust 1.99.1 on `x86_64-pc-windows-msvc` with Rustfmt and Clippy installed. Treat the declared minimum versions as inputs to a Phase 1 compiler pin and verify the actual dependency resolution on the CI matrix.
 
-## GPU probe dependencies
+## GPU renderer dependencies
 
-The renderer enables wgpu 31.0.1 only with `gpu-probe`. Its explicit features provide the standard library, WGSL and native Metal, DX12 and Vulkan backends. Backend selection alone does not establish support. [pollster 0.4.0](https://docs.rs/pollster/0.4.0/pollster/fn.block_on.html) drives adapter and device initialization on the worker without a separate async runtime. Both versions were already in the lockfile. The core engine has no dependency on either package.
+The renderer enables wgpu 31.0.1 with the optional `gpu` feature. The existing `gpu-probe` feature includes it and keeps the handoff experiment available. Its explicit features provide the standard library, WGSL and native Metal, DX12 and Vulkan backends. Backend selection alone does not establish support. [pollster 0.4.0](https://docs.rs/pollster/0.4.0/pollster/fn.block_on.html) drives adapter and device initialization on the worker without a separate async runtime. Both versions were already in the lockfile. The core engine has no dependency on either package.
+
+For frame upload, [Queue::write_buffer_with](https://docs.rs/wgpu/31.0.1/wgpu/struct.Queue.html#method.write_buffer_with) exposes write-only staging slices. The worker copies active row bytes into one allocation and drops the view before submission. [Device::set_device_lost_callback](https://docs.rs/wgpu/31.0.1/wgpu/struct.Device.html#method.set_device_lost_callback) records invalidation. The hardware test deliberately calls [Device::destroy](https://docs.rs/wgpu/31.0.1/wgpu/struct.Device.html#method.destroy) between frames.
 
 ## GPUI presentation
 
@@ -27,6 +29,7 @@ Inspected GPUI 0.3.0 from the published Cargo package. Its source revision is [5
 
 - `canvas` exposes a custom paint callback. `Window::paint_image` accepts `Arc<RenderImage>`, keys the sprite atlas by image identity and frame index, and uses the image's BGRA bytes on a cache miss. This is the first preview path. Confirm sustained updates and resource retirement with a moving synthetic frame. [GPUI window source](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui/src/window.rs).
 - `Window::paint_surface` is compiled for macOS and iOS and accepts `CFRetained<CVPixelBuffer>`. The reviewed API does not provide a portable import for an arbitrary `wgpu::Texture`. Treat Apple native-buffer presentation and platform-specific sharing as experiments that require explicit pixel-format, lifetime, and fence tests. [GPUI window source](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui/src/window.rs).
+- [WindowOptions](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui/src/platform.rs) defaults to a 33,333 µs minimum interval for inactive windows. [Frame pacing](https://github.com/zed-industries/gpui/blob/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9/crates/gpui/src/window.rs) applies the longest applicable interval. Studio disables only the inactive limit for explicitly requested GPU sessions and the 60 FPS tests. Low-power and thermal limits still apply.
 - Start GPU experiments with an offscreen compute pass and bounded async staging into the image path. Compare cell-only readback to full raster readback and include GPUI upload in the end-to-end comparison. [wgpu buffer mapping](https://docs.rs/wgpu/31.0.1/wgpu/struct.Buffer.html).
 
 ## Capture decisions
